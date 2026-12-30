@@ -1,0 +1,113 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const verdict = (page: Page) => page.locator('.verdict');
+const word = (page: Page) => page.getByRole('slider', { name: 'Word length' });
+
+test.beforeEach(async ({ page }) => {
+  page.on('pageerror', (e) => { throw e; });
+});
+
+test('the word length changes the result, by keyboard and by dragging', async ({ page }) => {
+  await page.goto('/');
+  await expect(verdict(page)).toContainText('At 10 bits');
+  await word(page).press('End');
+  await expect(verdict(page)).toContainText('At 24 bits');
+  await word(page).press('Home');
+  await expect(verdict(page)).toContainText('At 6 bits');
+  const box = (await word(page).boundingBox())!;
+  await page.mouse.move(box.x + box.width * (5.5 / 24), box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * (15.5 / 24), box.y + 20, { steps: 4 });
+  await page.mouse.up();
+  await expect(word(page)).toHaveAttribute('aria-valuenow', '16');
+  await expect(verdict(page)).toContainText('At 16 bits');
+});
+
+test('a click inspects a pixel, and the register holds its bits', async ({ page }) => {
+  await page.goto('/#kernel=identity&bits=12');
+  await page.getByRole('group', { name: 'Input image' }).click({ position: { x: 5, y: 5 } });
+  await expect(page.locator('.reg-title')).toContainText('Output at (');
+  const bits = (await page.locator('.cell:not(.off) b').allTextContents()).join('');
+  const value = Number(/= (\d+)/.exec((await page.locator('.reg-title').textContent())!)![1]);
+  const frac = await page.locator('.cell.frac').count();
+  expect(parseInt(bits, 2) / 2 ** frac).toBe(value);
+  await expect(verdict(page)).toContainText('identical to floating point');
+});
+
+test('editing one coefficient keeps the exact value of the others', async ({ page }) => {
+  await page.goto('/#sigma=1');
+  await page.getByRole('textbox', { name: 'Row 4, column 4' }).fill('0.5');
+  await expect(page.getByLabel('Kernel', { exact: true })).toHaveValue('custom');
+  await expect.poll(() => new URL(page.url()).hash).toContain('custom=');
+  const custom = new URLSearchParams(new URL(page.url()).hash.slice(1)).get('custom')!.split(' ');
+  expect(custom).toHaveLength(49);
+  expect(custom[24]).toBe('0.5');
+  expect(custom[23]).toBe('0.09658'); // exp(-1/2) over the kernel's sum, 2.50595 squared
+  await page.getByRole('textbox', { name: 'Row 1, column 1' }).fill('abc');
+  await expect(page.getByRole('textbox', { name: 'Row 1, column 1' })).toHaveAttribute('aria-invalid', 'true');
+});
+
+test('Canny thresholds never cross', async ({ page }) => {
+  await page.goto('/#tab=edges&low=3&high=8');
+  await page.getByLabel('Follow it down to').fill('20');
+  await expect(page.getByLabel('Start an edge above')).toHaveValue('20');
+  await page.getByLabel('Start an edge above').fill('60');
+  await page.getByLabel('Follow it down to').fill('60');
+  await expect(verdict(page)).toContainText('No edges found');
+});
+
+test('an FFT without scaling reports its overflow', async ({ page }) => {
+  await page.goto('/#tab=fourier&bits=16&scaling=none');
+  await expect(verdict(page)).toContainText('Overflow clipped');
+  await page.getByLabel('Making room for growth').selectOption('half');
+  await expect(verdict(page)).not.toContainText('Overflow');
+});
+
+test('the precision sweep finishes, and is kept when you come back', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/#tab=precision');
+  await expect(verdict(page)).toContainText('To match floating point', { timeout: 60_000 });
+  await expect(page.locator('.scroll tbody tr')).toHaveCount(19);
+  await expect(page.locator('.needs')).toContainText('16 bits');
+  await page.getByRole('tab', { name: 'Edges' }).click();
+  await expect(verdict(page)).toContainText('edge pixels');
+  await page.getByRole('tab', { name: 'Precision' }).click();
+  await expect(verdict(page)).toContainText('To match floating point', { timeout: 1000 });
+});
+
+test('your own image is used, and a broken file is explained', async ({ page }) => {
+  await page.goto('/');
+  await expect(verdict(page)).not.toBeEmpty();
+  const png = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    [c.width, c.height] = [40, 20];
+    const x = c.getContext('2d')!;
+    x.fillStyle = 'rgb(200 200 200)';
+    x.fillRect(0, 0, 40, 20);
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#file').setInputFiles({ name: 'flat.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await expect(page.getByRole('radio', { name: 'Your image' })).toBeChecked();
+  await expect(page.locator('.cells-grid').first().locator('span').first()).toHaveText('200');
+  await page.locator('#file').setInputFiles({ name: 'notes.png', mimeType: 'image/png', buffer: Buffer.from('not an image') });
+  await expect(page.getByRole('alert')).toContainText('notes.png could not be opened');
+});
+
+test('a link restores the settings, and nonsense in it is ignored', async ({ page }) => {
+  await page.goto('/#tab=fourier&image=coins&bits=18&filter=high&cutoff=0.2');
+  await expect(verdict(page)).toContainText('At 18 bits');
+  await expect(page.getByRole('radio', { name: 'High' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: 'Coins' })).toBeChecked();
+  await page.goto('/?x#tab=nope&bits=999&kernel=custom&custom=1%202&x=-5&__proto__=1&sigma=');
+  await expect(verdict(page)).toContainText('At 10 bits');
+});
+
+test('the page fits: no sideways scroll, and the word is in view on a laptop', async ({ page, isMobile }) => {
+  if (!isMobile) await page.setViewportSize({ width: 1366, height: 700 });
+  for (const tab of ['conv', 'edges', 'fourier', 'precision']) {
+    await page.goto(`/?${tab}#tab=${tab}`);
+    await expect(verdict(page)).not.toBeEmpty();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    if (!isMobile) expect(await page.locator('.register').evaluate((e) => e.getBoundingClientRect().bottom)).toBeLessThan(700);
+  }
+});

@@ -32,6 +32,9 @@ export interface State {
   /** Inspected pixel. */
   x: number;
   y: number;
+  /** Inspected point of the spectrum, with zero frequency at 128, 128. */
+  u: number;
+  v: number;
 }
 
 export const DEFAULTS: State = {
@@ -39,7 +42,7 @@ export const DEFAULTS: State = {
   kernel: 'gauss', sigma: 1, custom: '0 -1 0 -1 5 -1 0 -1 0',
   gradient: 'sobel', smooth: 1.4, low: 3, high: 8, edgeView: 'edges',
   filter: 'low', shape: 'gauss', cutoff: 0.12, width: 0.08, scaling: 'half',
-  chain: 0, x: 121, y: 58,
+  chain: 0, x: 75, y: 54, u: 140, v: 120,
 };
 
 const CHOICES: { [K in keyof State]?: readonly State[K][] } = {
@@ -58,7 +61,7 @@ const CHOICES: { [K in keyof State]?: readonly State[K][] } = {
 
 const RANGES: { [K in keyof State]?: [min: number, max: number, whole?: boolean] } = {
   bits: [MIN_BITS, MAX_BITS, true], sigma: [0.4, 3], smooth: [0, 3], low: [0, 60], high: [0, 60],
-  cutoff: [0.01, 0.5], width: [0.02, 0.3], x: [0, 255, true], y: [0, 255, true],
+  cutoff: [0.01, 0.5], width: [0.02, 0.3], x: [0, 255, true], y: [0, 255, true], u: [0, 255, true], v: [0, 255, true],
 };
 
 /** Nine, 25 or 49 finite numbers of sensible size, or null. */

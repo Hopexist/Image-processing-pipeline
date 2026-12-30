@@ -1,1 +1,77 @@
-# Image-processing-pipeline
+# Image processing pipeline
+
+Convolution, Canny edge detection and a 2-D FFT, written from scratch and run twice: once in floating point, once in fixed point with any word length from 6 to 24 bits. The app puts the two side by side and lets you follow a single pixel down to its bits.
+
+![The Fourier tool at 10 bits. The left half of the image is rebuilt in floating point and looks clean. The right half, in fixed point, is full of noise.](docs/images/fourier-dark.png)
+
+At 10 bits a blur is fine and an FFT is not. This project measures why, and by how much.
+
+## Results
+
+Shortest word that brings each operation within 50 dB PSNR of floating point, a typical error of 0.8 grey levels:
+
+| Image | Convolution | Edge gradient | FFT, halve every stage | FFT, block scaling |
+|---|---|---|---|---|
+| Camera | 9 bits | 8 bits | 16 bits | 17 bits |
+| Coins | 8 bits | 8 bits | 16 bits | 16 bits |
+| Brick | 8 bits | 7 bits | 16 bits | 17 bits |
+| Test chart | 10 bits | 7 bits | 16 bits | 17 bits |
+| Zone plate | 9 bits | 7 bits | 16 bits | 17 bits |
+
+Settings: Gaussian blur with σ = 1, Sobel after a σ = 1.4 blur, and a forward and inverse 256 × 256 FFT with a Gaussian low-pass filter at 0.12 cycles per pixel. Every row of data is in [`results/`](results), and `npm run results` measures it again.
+
+- **The FFT needs about twice the bits.** Its values can double at each of 16 stages, so a fixed word has to give up low bits to make room.
+- **Block scaling did not help as expected.** It shifts only when it must, but it has to keep headroom for the worst case. On four of the five images it ended up about 5 dB behind simply halving at every stage.
+- **Edges move before the gradient looks wrong.** Canny makes yes-or-no decisions. On the camera image at 10 bits the gradient is at 66 dB, yet 202 of 3318 edge pixels differ.
+
+![The Precision tool: PSNR against word length for all four measurements](docs/images/precision.png)
+
+## Run it
+
+You need Node 22.18 or later.
+
+```bash
+npm ci
+npm run dev
+```
+
+Your own images stay in the browser. They are cropped to a square, scaled to 256 × 256 and made grey.
+
+## What you can do
+
+- **Convolution:** pick or edit a kernel, and see the pixels, the integer coefficients, the exact sum and the accumulator width it needs.
+- **Edges:** see where the two versions disagree, and why each pixel was kept or dropped.
+- **Fourier:** filter by frequency, and see how many bits each FFT stage shifts out.
+- **Precision:** sweep every word length for your own kernel, filter and image.
+
+Drag the row of bits to change the word length. Click an image, or use the arrow keys, to inspect a pixel. The link in the address bar keeps your settings.
+
+![The Convolution tool, with the pixels under the kernel and the integer coefficients](docs/images/convolution.png)
+
+<img src="docs/images/phone.png" width="300" alt="The Fourier tool on a phone">
+
+## How it was checked
+
+The reference values come from code that shares nothing with the engine:
+
+| Part | Checked against | Agreement |
+|---|---|---|
+| Convolution, 4 border modes | SciPy | within 1e-10 |
+| 2-D FFT | NumPy | within 1e-9 |
+| Canny on three photographs | OpenCV | every pixel |
+| Fixed-point convolution and FFT, 3 rounding modes | a second version on Python's exact integers | every bit |
+
+Convolution is also compared with multiplication in the Fourier domain. Browser tests cover both a desktop and a phone, with an accessibility check on each tool in both themes.
+
+```bash
+npm run check                # unit tests, type check, build
+npm run e2e -- --trace off   # browser tests; run `npx playwright install chromium` once
+```
+
+## Fixed-point model
+
+One word length is used for coefficients, stored results and twiddle factors. Products add up exactly in a wide accumulator and are rounded once. The binary point of a convolution is set by the kernel's worst-case gain, as it would be in hardware. The FFT shares one exponent across the frame. [`docs/PLAN.md`](docs/PLAN.md) has the reasons and the backlog.
+
+## Licence
+
+MIT for the code. The camera (Lav Varshney) and brick (CC0Textures) photographs are CC0. The coins photograph is from the Brooklyn Museum and has no known copyright restrictions. All three come with scikit-image. The Archivo typeface is under the SIL Open Font License.

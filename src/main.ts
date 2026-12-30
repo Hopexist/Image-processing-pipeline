@@ -1,0 +1,220 @@
+import '@fontsource-variable/archivo/wdth.css';
+import './style.css';
+import { SIDE, testChart, zonePlate } from './engine/images.ts';
+import { type Plane, plane } from './engine/plane.ts';
+import { type ImageId, type State, Store, decodeState, encodeState, settings } from './state.ts';
+import { h } from './ui/dom.ts';
+import { paint } from './ui/frame.ts';
+import { Register } from './ui/register.ts';
+import { convView } from './views/conv.ts';
+import { edgesView } from './views/edges.ts';
+import { fourierView } from './views/fourier.ts';
+import { precisionView } from './views/precision.ts';
+import type { View } from './views/view.ts';
+
+const store = new Store(decodeState(location.hash));
+const TABS: { id: State['tab']; name: string; make: () => View }[] = [
+  { id: 'conv', name: 'Convolution', make: () => convView(store) },
+  { id: 'edges', name: 'Edges', make: () => edgesView(store) },
+  { id: 'fourier', name: 'Fourier', make: () => fourierView(store) },
+  { id: 'precision', name: 'Precision', make: () => precisionView(store, () => refresh()) },
+];
+const views = new Map<string, View>();
+
+/* Header */
+const tabs = TABS.map((t) => h('button', { type: 'button', role: 'tab', id: `tab-${t.id}`, 'aria-controls': 'workspace', onclick: () => store.set({ tab: t.id }) }, t.name));
+const tablist = h('div', { role: 'tablist', 'aria-label': 'Tools' }, ...tabs);
+tablist.addEventListener('keydown', (e) => {
+  const i = TABS.findIndex((t) => t.id === store.state.tab);
+  const to = { ArrowRight: (i + 1) % TABS.length, ArrowLeft: (i + TABS.length - 1) % TABS.length, Home: 0, End: TABS.length - 1 }[e.key];
+  if (to === undefined) return;
+  e.preventDefault();
+  store.set({ tab: TABS[to].id });
+  tabs[to].focus();
+});
+const say = h('span', { class: 'sr-only', role: 'status' });
+const copy = h('button', {
+  type: 'button', class: 'quiet', 'aria-label': 'Copy link',
+  onclick: async () => {
+    writeHash();
+    let text = 'Link copied';
+    try {
+      await navigator.clipboard.writeText(location.href);
+    } catch {
+      text = 'Copy the address bar';
+    }
+    copy.textContent = text;
+    say.textContent = text;
+    setTimeout(nameCopy, 2000);
+  },
+});
+const nameCopy = () => copy.replaceChildren('Copy', h('span', { class: 'wide' }, ' link'));
+nameCopy();
+const scheme = matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => (document.documentElement.dataset.theme ?? (scheme.matches ? 'dark' : 'light')) === 'dark';
+const theme = h('button', {
+  type: 'button', class: 'quiet',
+  onclick: () => {
+    const next = isDark() ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem('theme', next);
+    } catch { /* storage may be blocked; the choice then lasts for this visit */ }
+    themeChanged();
+  },
+});
+const themeChanged = () => {
+  theme.replaceChildren(isDark() ? 'Light' : 'Dark', h('span', { class: 'wide' }, ' theme'));
+  painted.clear(); // the difference maps use theme colours
+  schedule();
+};
+scheme.addEventListener('change', themeChanged);
+
+/* Images */
+const images = new Map<ImageId, Plane>([['chart', testChart()], ['zone', zonePlate()]]);
+const NAMES: [ImageId, string][] = [['camera', 'Camera'], ['coins', 'Coins'], ['brick', 'Brick'], ['chart', 'Test chart'], ['zone', 'Zone plate']];
+const problem = h('p', { class: 'problem', role: 'alert' });
+const picker = h('div', { class: 'thumbs' });
+const radios = new Map<ImageId, HTMLInputElement>();
+function addThumb(id: ImageId, name: string, img: Plane) {
+  const full = h('canvas', { width: SIDE, height: SIDE });
+  paint(full, (i) => img.data[i]);
+  const canvas = h('canvas', { width: 96, height: 96, 'aria-hidden': 'true' });
+  const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high'; // plain CSS scaling makes the zone plate alias
+  ctx.drawImage(full, 0, 0, 96, 96);
+  const radio = h('input', { type: 'radio', name: 'image', value: id, onchange: () => store.set({ image: id }) });
+  const label = h('label', { title: name }, radio, canvas, h('span', { class: 'sr-only' }, name));
+  radios.get(id)?.closest('label')?.remove();
+  radios.set(id, radio);
+  picker.append(label);
+}
+const file = h('input', { type: 'file', accept: 'image/*', class: 'sr-only', id: 'file' });
+file.addEventListener('change', async () => {
+  const f = file.files?.[0];
+  file.value = '';
+  if (!f) return;
+  problem.textContent = '';
+  try {
+    const bmp = await createImageBitmap(f);
+    const side = Math.min(bmp.width, bmp.height);
+    const c = h('canvas', { width: SIDE, height: SIDE });
+    const ctx = c.getContext('2d', { willReadFrequently: true })!;
+    ctx.fillStyle = '#fff'; // behind transparent pixels
+    ctx.fillRect(0, 0, SIDE, SIDE);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, SIDE, SIDE);
+    bmp.close();
+    const { data } = ctx.getImageData(0, 0, SIDE, SIDE);
+    const img = plane(SIDE, SIDE);
+    for (let i = 0; i < img.data.length; i++) img.data[i] = Math.round(0.299 * data[4 * i] + 0.587 * data[4 * i + 1] + 0.114 * data[4 * i + 2]);
+    images.set('upload', img);
+    computed.clear();
+    addThumb('upload', 'Your image', img);
+    store.set({ image: 'upload' });
+  } catch {
+    problem.textContent = `${f.name} could not be opened. Choose a PNG, JPEG, WebP or GIF file.`;
+  }
+});
+const source = h('fieldset', { class: 'source' }, h('legend', {}, 'Image'), picker, file,
+  h('label', { for: 'file', class: 'upload', title: 'Stays on this device. Cropped to a square and made grey.' }, 'Use your own'), problem);
+
+/* Page */
+const register = new Register(store);
+const verdict = h('p', { class: 'verdict' });
+const mainSlot = h('div', { class: 'main-slot' });
+const detailSlot = h('div', { class: 'detail-slot' });
+const fieldSlot = h('div', { class: 'fields' });
+const aboutSlot = h('section', { class: 'about' });
+const workspace = h('div', { id: 'workspace', role: 'tabpanel', tabindex: -1 },
+  h('div', { class: 'results' }, mainSlot, verdict, register.el, detailSlot, aboutSlot),
+  h('aside', { class: 'controls', 'aria-label': 'Settings' }, source, fieldSlot));
+document.getElementById('app')!.append(
+  h('header', {}, h('h1', {}, 'Image processing pipeline'), tablist, h('div', { class: 'actions' }, copy, theme, say)),
+  h('main', {}, workspace));
+
+let shown = '';
+/** What each tool last computed and painted, so that coming back to a tab costs nothing. */
+const computed = new Map<string, string>();
+const painted = new Map<string, string>();
+function refresh() {
+  painted.delete('precision');
+  schedule();
+}
+
+function render() {
+  const s = store.state;
+  const img = images.get(s.image);
+  if (!img) return; // still loading
+  let v = views.get(s.tab);
+  if (!v) views.set(s.tab, v = TABS.find((t) => t.id === s.tab)!.make());
+  if (shown !== s.tab) {
+    shown = s.tab;
+    mainSlot.replaceChildren(v.main);
+    detailSlot.replaceChildren(v.detail);
+    fieldSlot.replaceChildren(...v.fields.map((f) => f.el));
+    aboutSlot.replaceChildren(h('h2', {}, 'What is going on'), ...v.about.map((t) => h('p', {}, t)));
+    workspace.setAttribute('aria-labelledby', `tab-${s.tab}`);
+    TABS.forEach((t, i) => {
+      tabs[i].setAttribute('aria-selected', String(t.id === s.tab));
+      tabs[i].tabIndex = t.id === s.tab ? 0 : -1;
+    });
+  }
+  v.fields.forEach((f) => f.sync(s));
+  for (const [id, r] of radios) r.checked = id === s.image;
+  const config = settings(s);
+  // The sweep covers every word length, so it does not depend on the current one.
+  const key = JSON.stringify([s.tab, s.image, s.tab === 'precision' ? { ...config, bits: 0 } : config]);
+  if (key !== computed.get(s.tab)) {
+    v.compute(img, config, s);
+    computed.set(s.tab, key);
+    painted.delete(s.tab);
+  }
+  const look = s.tab === 'precision' ? String(s.bits) : `${key}${s.edgeView}`;
+  if (painted.get(s.tab) !== look) {
+    v.paint(s);
+    painted.set(s.tab, look);
+  }
+  register.update(s.bits, v.probe(s));
+  const text = v.verdict(s);
+  if (verdict.textContent !== text) verdict.textContent = text;
+}
+
+let frame = 0;
+const schedule = () => {
+  if (!frame) frame = requestAnimationFrame(() => {
+    frame = 0;
+    render();
+  });
+};
+let hashTimer = 0;
+const writeHash = () => {
+  clearTimeout(hashTimer);
+  const next = encodeState(store.state);
+  history.replaceState(null, '', next ? `#${next}` : location.pathname + location.search);
+};
+store.subscribe(() => {
+  schedule();
+  clearTimeout(hashTimer);
+  hashTimer = window.setTimeout(writeHash, 250);
+});
+window.addEventListener('hashchange', () => {
+  const next = decodeState(location.hash);
+  store.set(store.state.image === 'upload' && !location.hash.includes('image=') ? { ...next, image: 'upload' } : next);
+});
+
+async function load() {
+  await Promise.all((['camera', 'coins', 'brick'] as const).map(async (id) => {
+    const res = await fetch(`./images/${id}.gray`);
+    if (!res.ok) throw new Error(String(res.status));
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.length !== SIDE * SIDE) throw new Error('size');
+    images.set(id, plane(SIDE, SIDE, Float64Array.from(bytes)));
+  })).catch(() => {
+    problem.textContent = 'The photographs did not load. Reload the page, or use a test chart or your own image.';
+  });
+  for (const [id, name] of NAMES) if (images.has(id)) addThumb(id, name, images.get(id)!);
+  if (!images.has(store.state.image)) store.set({ image: 'chart' });
+  themeChanged();
+}
+void load();
