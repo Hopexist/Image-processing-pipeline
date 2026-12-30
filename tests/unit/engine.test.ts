@@ -1,0 +1,195 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { convolve } from '../../src/engine/convolve.ts';
+import { TAN_22_5, canny, fixedEdges, floatEdges, sector } from '../../src/engine/edges.ts';
+import { convolveFft, fft2, ifft2, radialFilter } from '../../src/engine/fft.ts';
+import { type FixedPlane, encodeKernel, fixedConvolve, fixedTransform, isqrt, pixels, pixelsToWords, shiftRound, spectrumScale, toReal } from '../../src/engine/fixed.ts';
+import { testChart, zonePlate } from '../../src/engine/images.ts';
+import { FIXED_KERNELS, GRADIENTS, gaussian } from '../../src/engine/kernels.ts';
+import { compare } from '../../src/engine/metrics.ts';
+import { type Border, type Plane, borderIndex, plane } from '../../src/engine/plane.ts';
+import ref from './reference.json';
+
+const photo = (name: string): Plane => plane(256, 256, Float64Array.from(readFileSync(new URL(`../../public/images/${name}.gray`, import.meta.url))));
+const image = plane(ref.image.w, ref.image.h, Float64Array.from(ref.image.data));
+const field = plane(ref.fft.w, ref.fft.h, Float64Array.from(ref.fft.data));
+const worst = (a: ArrayLike<number>, b: ArrayLike<number>) => Array.from(a).reduce((m, v, i) => Math.max(m, Math.abs(v - b[i])), 0);
+
+describe('convolution', () => {
+  it.each(ref.conv)('matches scipy: $kernel, $border border', (c) => {
+    expect(worst(convolve(image, c, c.border as Border).data, c.out)).toBeLessThan(1e-10);
+  });
+
+  it('is convolution, not correlation: an impulse returns the kernel unflipped', () => {
+    const p = plane(5, 5);
+    p.data[12] = 1;
+    const c = Array.from({ length: 9 }, (_, i) => i + 1);
+    const out = convolve(p, { size: 3, c }, 'zero');
+    expect([6, 7, 8, 11, 12, 13, 16, 17, 18].map((i) => out.data[i])).toEqual(c);
+  });
+
+  it('gives the same result through the FFT, for every border', () => {
+    for (const border of ['zero', 'replicate', 'mirror', 'wrap'] as Border[]) {
+      for (const k of [gaussian(1.4), FIXED_KERNELS.emboss, FIXED_KERNELS.motion]) {
+        expect(worst(convolve(image, k, border).data, convolveFft(image, k, border).data)).toBeLessThan(1e-9);
+      }
+    }
+  });
+
+  it('maps every border index into the image, even for a filter wider than it', () => {
+    for (const n of [1, 2, 5]) for (let i = -12; i < 17; i++) for (const b of ['replicate', 'mirror', 'wrap'] as Border[]) {
+      const k = borderIndex(i, n, b);
+      expect(k >= 0 && k < n).toBe(true);
+    }
+  });
+});
+
+describe('FFT', () => {
+  it('matches numpy', () => {
+    const s = fft2(field);
+    expect(worst(s.re, ref.fft.re)).toBeLessThan(1e-9);
+    expect(worst(s.im, ref.fft.im)).toBeLessThan(1e-9);
+  });
+
+  it('returns the image after a round trip, and keeps energy (Parseval)', () => {
+    const p = photo('camera');
+    const s = fft2(p);
+    expect(worst(ifft2(s).re, p.data)).toBeLessThan(1e-10);
+    const spatial = p.data.reduce((a, v) => a + v * v, 0);
+    const spectral = s.re.reduce((a, v, i) => a + v * v + s.im[i] ** 2, 0) / p.data.length;
+    expect(spectral / spatial).toBeCloseTo(1, 12);
+  });
+
+  it('refuses sides that are not a power of two', () => {
+    expect(() => fft2(plane(6, 8))).toThrow(/power-of-two/);
+  });
+
+  it('low and high pass gains add to one, and DC survives a low pass', () => {
+    for (const shape of ['ideal', 'gauss', 'butter'] as const) {
+      const lo = radialFilter(16, 16, 'low', shape, 0.2, 0);
+      const hi = radialFilter(16, 16, 'high', shape, 0.2, 0);
+      expect(lo[0]).toBe(1);
+      expect(worst(lo.map((v, i) => v + hi[i]), Array(256).fill(1))).toBeLessThan(1e-12);
+    }
+  });
+});
+
+describe('Canny', () => {
+  it.each(ref.canny)('matches OpenCV pixel for pixel on $image', (c) => {
+    const p = photo(c.image);
+    const gx = convolve(p, GRADIENTS.sobel.x, 'mirror');
+    const gy = convolve(p, GRADIENTS.sobel.y, 'mirror');
+    const mag = plane(256, 256, gx.data.map((v, i) => Math.sqrt(v * v + gy.data[i] ** 2)));
+    const got = canny(gx, gy, mag, c.low, c.high, 13573, 2 ** 15); // OpenCV's tan(22.5°)
+    const want = new Uint8Array(65536);
+    for (let i = 0; i < c.runs.length; i += 2) want.fill(1, c.runs[i], c.runs[i + 1]);
+    expect(got.reduce((n, v) => n + (v >= 3 ? 1 : 0), 0)).toBe(c.count);
+    expect(got.every((v, i) => v >= 3 === (want[i] === 1))).toBe(true);
+  });
+
+  it('points gradients at the brighter side, in grey levels per pixel', () => {
+    const ramp = plane(8, 8, Float64Array.from({ length: 64 }, (_, i) => (i % 8) * 5));
+    for (const gradient of ['sobel', 'prewitt', 'scharr'] as const) {
+      const e = floatEdges(ramp, { gradient, sigma: 0, low: 1, high: 2, border: 'replicate' });
+      expect(e.gx.data[27]).toBeCloseTo(5, 12);
+      expect(e.gy.data[27]).toBeCloseTo(0, 12);
+    }
+  });
+
+  it('sorts directions into four sectors', () => {
+    const at = (deg: number) => sector(Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180), TAN_22_5, 1);
+    expect([0, 20, 25, 65, 70, 110, 115, 155, 160, 200, 225].map(at)).toEqual([0, 0, 2, 2, 1, 1, 3, 3, 0, 0, 2]);
+  });
+});
+
+describe('fixed point', () => {
+  it('rounds as documented, also below zero', () => {
+    expect([5, 6, 7, -5, -6, -7].map((v) => shiftRound(v, 2, 'truncate'))).toEqual([1, 1, 1, -2, -2, -2]);
+    expect([5, 6, 7, -5, -6, -7].map((v) => shiftRound(v, 2, 'nearest'))).toEqual([1, 2, 2, -1, -1, -2]);
+    expect([2, 6, 10, -2, -6].map((v) => shiftRound(v, 2, 'even') + 0)).toEqual([0, 2, 2, 0, -2]);
+    expect(shiftRound(3, -2, 'nearest')).toBe(12);
+  });
+
+  it.each(ref.fixedConv)('convolution is bit-exact: $kernel, $bits bits, $mode', (c) => {
+    const { out, sum, accumulatorBits } = fixedConvolve(pixels(image), c, c.bits, c.mode as 'even', 'mirror');
+    expect(out.frac).toBe(c.frac);
+    expect(worst(out.data, c.out)).toBe(0);
+    expect(worst(sum.data, []) || Math.max(...sum.data.map(Math.abs))).toBeLessThanOrEqual(2 ** (accumulatorBits - 1));
+  });
+
+  it.each(ref.fixedFft)('FFT is bit-exact both ways: $bits bits, $mode, $scaling', (c) => {
+    const f = fixedTransform(pixelsToWords(field, c.bits, c.mode as 'even'), false, c.scaling as 'half', c.mode as 'even');
+    expect(f.shifts).toEqual(c.shifts);
+    expect(worst(f.re, c.re) + worst(f.im, c.im)).toBe(0);
+    const b = fixedTransform(f, true, c.scaling as 'half', c.mode as 'even');
+    expect(b.shifts).toEqual(c.backShifts);
+    expect(worst(b.re, c.backRe) + worst(b.im, c.backIm)).toBe(0);
+  });
+
+  it('never clips with half or block scaling, and does clip without scaling', () => {
+    for (const p of [plane(64, 64, new Float64Array(4096).fill(255)), zonePlate(64), testChart(64)]) for (const bits of [8, 12, 16]) {
+      const words = pixelsToWords(p, bits, 'nearest');
+      expect(fixedTransform(words, false, 'block', 'nearest').saturated).toBe(0);
+      expect(fixedTransform(words, false, 'half', 'nearest').saturated).toBe(0);
+      expect(fixedTransform(words, false, 'none', 'nearest').saturated).toBeGreaterThan(0);
+    }
+  });
+
+  it('approaches the float FFT, and block scaling beats half scaling', () => {
+    const p = photo('coins');
+    const s = fft2(p);
+    const err = (bits: number, scaling: 'half' | 'block') => {
+      const f = fixedTransform(pixelsToWords(p, bits, 'nearest'), false, scaling, 'nearest');
+      const u = spectrumScale(f);
+      return Math.sqrt(f.re.reduce((a, v, i) => a + (v * u - s.re[i]) ** 2 + (f.im[i] * u - s.im[i]) ** 2, 0));
+    };
+    // Only modestly better: the mean of a photo fills the word whichever way it is scaled.
+    expect(err(16, 'block')).toBeLessThan(err(16, 'half'));
+    // Eight more bits should cut the error by about 2^8.
+    expect(Math.log2(err(14, 'block') / err(22, 'block'))).toBeGreaterThan(7);
+    expect(Math.log2(err(14, 'block') / err(22, 'block'))).toBeLessThan(9);
+  });
+
+  it('gains about 6 dB per bit in convolution', () => {
+    const p = photo('camera');
+    const k = gaussian(1.4);
+    const f = convolve(p, k, 'mirror');
+    const psnr = (bits: number) => compare(f, toReal(fixedConvolve(pixels(p), k, bits, 'nearest', 'mirror').out)).psnr;
+    const slope = (psnr(20) - psnr(10)) / 10;
+    expect(slope).toBeGreaterThan(5.5);
+    expect(slope).toBeLessThan(6.6);
+  });
+
+  it('is exact when the numbers fit the word', () => {
+    const p = photo('camera');
+    for (const k of [FIXED_KERNELS.identity, FIXED_KERNELS.sharpen, FIXED_KERNELS.sobelx]) {
+      const r = fixedConvolve(pixels(p), k, 16, 'truncate', 'mirror');
+      expect(r.coef.frac).toBe(0);
+      expect(compare(convolve(p, k, 'mirror'), toReal(r.out)).psnr).toBe(Infinity);
+    }
+  });
+
+  it('handles an all-zero kernel and one very large coefficient', () => {
+    const zero = fixedConvolve(pixels(image), { size: 3, c: Array(9).fill(0) }, 8, 'nearest', 'zero');
+    expect(zero.out.data.every((v: number) => v === 0)).toBe(true);
+    const code = encodeKernel({ size: 1, c: [1000] }, 8);
+    expect(code.c[0] * 2 ** -code.frac).toBeCloseTo(1000, -1);
+  });
+
+  it('isqrt is the exact floor near perfect squares', () => {
+    for (const r of [0, 1, 3, 4095, 8388607]) {
+      expect(isqrt(r * r)).toBe(r);
+      if (r) expect(isqrt(r * r - 1)).toBe(r - 1);
+    }
+  });
+
+  it('fixed edges agree with float edges at 24 bits, apart from ties', () => {
+    const p = photo('camera');
+    const o = { gradient: 'sobel', sigma: 1.4, low: 3, high: 8, border: 'mirror' } as const;
+    const a = floatEdges(p, o);
+    const b = fixedEdges(p, o, 24, 'nearest');
+    const differ = a.verdict.reduce((n, v, i) => n + (v >= 3 !== b.verdict[i] >= 3 ? 1 : 0), 0);
+    expect(differ).toBeLessThan(10);
+    expect((b.code as FixedPlane).signed).toBe(false);
+  });
+});
