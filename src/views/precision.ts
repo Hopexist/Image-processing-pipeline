@@ -8,6 +8,7 @@ import type { View } from './view.ts';
 
 const TARGET = 50;
 
+/** `changed` asks for a repaint. */
 export function precisionView(store: Store, changed: () => void): View {
   const chart = new SweepChart(TARGET, (bits) => store.set({ bits }));
   const main = h('div', { class: 'precision' }, chart.el);
@@ -17,7 +18,33 @@ export function precisionView(store: Store, changed: () => void): View {
   let timer = 0;
   let input: { img: Plane; settings: Settings };
   let conv: ReturnType<typeof runConvolution>;
+  let failed = false;
   const done = () => rows.length === SWEEP_BITS.length;
+  const retry = h('button', { type: 'button', class: 'again', onclick: () => {
+    start(0);
+    changed();
+  } }, 'Measure again');
+  const start = (wait: number) => {
+    rows = [];
+    failed = false;
+    worker?.terminate();
+    clearTimeout(timer);
+    main.setAttribute('aria-busy', 'true');
+    timer = window.setTimeout(() => {
+      worker = new Worker(new URL('../sweep.worker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = (e: MessageEvent<SweepRow>) => {
+        rows.push(e.data);
+        if (done()) main.removeAttribute('aria-busy');
+        changed();
+      };
+      worker.onerror = () => { // most likely its script could not be fetched
+        failed = true;
+        main.removeAttribute('aria-busy');
+        changed();
+      };
+      worker.postMessage(input);
+    }, wait);
+  };
   return {
     main,
     detail: h('div', { class: 'detail wide-detail' }, h('div', {}, h('h2', {}, `Shortest word that reaches ${TARGET} dB`), cards), chart.table),
@@ -32,26 +59,16 @@ export function precisionView(store: Store, changed: () => void): View {
     ],
     compute(img, settings) {
       input = { img, settings };
-      rows = [];
-      worker?.terminate();
-      clearTimeout(timer);
-      main.setAttribute('aria-busy', 'true');
-      timer = window.setTimeout(() => {
-        worker = new Worker(new URL('../sweep.worker.ts', import.meta.url), { type: 'module' });
-        worker.onmessage = (e: MessageEvent<SweepRow>) => {
-          rows.push(e.data);
-          if (done()) main.removeAttribute('aria-busy');
-          changed();
-        };
-        worker.postMessage({ img, settings });
-      }, 150);
+      start(150);
     },
     paint({ bits }) {
       conv = runConvolution(input.img, { ...input.settings, bits });
       chart.update(rows, bits);
+      if (failed) main.append(retry);
+      else retry.remove();
       cards.replaceChildren(...SERIES.flatMap((s) => {
         const b = done() ? bitsFor(rows, s.key, TARGET) : null;
-        return [h('dt', {}, s.name), h('dd', {}, !done() ? '…' : b === null ? 'more than 24 bits' : `${b} bits`)];
+        return [h('dt', {}, s.name), h('dd', {}, failed ? '–' : !done() ? '…' : b === null ? 'more than 24 bits' : `${b} bits`)];
       }));
     },
     probe({ x, y }) {
@@ -59,6 +76,7 @@ export function precisionView(store: Store, changed: () => void): View {
       return { name: `Convolved pixel (${x}, ${y})`, code: out.data[y * out.w + x], frac: out.frac, signed: true };
     },
     verdict() {
+      if (failed) return 'The measurement could not start. Check your connection, then measure again.';
       if (!done()) return `Measuring word length ${rows.length + 1} of ${SWEEP_BITS.length}.`;
       const c = bitsFor(rows, 'conv', TARGET);
       const candidates = [bitsFor(rows, 'fftHalf', TARGET), bitsFor(rows, 'fftBlock', TARGET)].filter((v) => v !== null);

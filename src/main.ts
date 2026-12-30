@@ -200,19 +200,22 @@ store.subscribe(() => {
 });
 window.addEventListener('hashchange', () => {
   const next = decodeState(location.hash);
-  store.set(store.state.image === 'upload' && !location.hash.includes('image=') ? { ...next, image: 'upload' } : next);
+  if (store.state.image === 'upload' && !location.hash.includes('image=')) next.image = 'upload';
+  if (loaded && !images.has(next.image)) next.image = 'chart';
+  store.set(next);
 });
 
+let loaded = false;
 async function load() {
-  await Promise.all((['camera', 'coins', 'brick'] as const).map(async (id) => {
+  const photos = await Promise.allSettled((['camera', 'coins', 'brick'] as const).map(async (id) => {
     const res = await fetch(`./images/${id}.gray`);
     if (!res.ok) throw new Error(String(res.status));
     const bytes = new Uint8Array(await res.arrayBuffer());
     if (bytes.length !== SIDE * SIDE) throw new Error('size');
     images.set(id, plane(SIDE, SIDE, Float64Array.from(bytes)));
-  })).catch(() => {
-    problem.textContent = 'The photographs did not load. Reload the page, or use a test chart or your own image.';
-  });
+  }));
+  if (photos.some((p) => p.status === 'rejected')) problem.textContent = 'Some photographs did not load. Reload the page, or use another image.';
+  loaded = true;
   for (const [id, name] of NAMES) if (images.has(id)) addThumb(id, name, images.get(id)!);
   if (!images.has(store.state.image)) store.set({ image: 'chart' });
   themeChanged();

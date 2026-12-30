@@ -111,3 +111,24 @@ test('the page fits: no sideways scroll, and the word is in view on a laptop', a
     if (!isMobile) expect(await page.locator('.register').evaluate((e) => e.getBoundingClientRect().bottom)).toBeLessThan(700);
   }
 });
+
+test('one missing photograph leaves the rest working', async ({ page }) => {
+  await page.route('**/images/brick.gray', (r) => r.abort());
+  await page.goto('/');
+  await expect(verdict(page)).toContainText('At 10 bits');
+  await expect(page.getByRole('radio', { name: 'Camera' })).toBeChecked();
+  await expect(page.getByRole('alert')).toContainText('Some photographs did not load');
+  await page.evaluate(() => { location.hash = 'image=brick&bits=12'; });
+  await expect(verdict(page)).toContainText('At 12 bits');
+  await expect(page.getByRole('radio', { name: 'Test chart' })).toBeChecked();
+});
+
+test('a sweep that cannot start says so, and can be tried again', async ({ page }) => {
+  await page.route('**/sweep.worker*', (r) => r.abort());
+  await page.goto('/#tab=precision');
+  await expect(verdict(page)).toContainText('could not start');
+  await page.unroute('**/sweep.worker*');
+  await page.getByRole('button', { name: 'Measure again' }).click();
+  await expect(verdict(page)).toContainText('Measuring');
+  await expect(page.getByRole('button', { name: 'Measure again' })).toHaveCount(0);
+});
