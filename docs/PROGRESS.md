@@ -22,11 +22,13 @@ Run started 2026-12-31 00:50 UTC on `claude/optimistic-edison-wa20k2`. It stops 
 
 7. **Export for hardware.** The Convolution and Fourier tools download their integers and a test vector as a C header and as hex files. A test reads both formats back, and a C program that shares no code with the app gets the expected output bit for bit in 13 cases. The review found that the header left out the constant subtracted before the FFT; it is now there.
 
-## Now: 8. Speed
+8. **Speed.** Each tool now computes in a worker, and painting no longer repeats pictures that did not change. With the CPU slowed four times, a word-length step blocks the page for about 50 ms (convolution), under 50 (edges) and 53 (Fourier), against 167, 277 and 312. The pictures are the same to within one level of 255. The Precision sweep takes as long as before, about 6 s. The review found that a download could be labelled with settings newer than its numbers; it is now built from the state at the click.
 
-Done means: a slider step holds up the page for less than 50 ms on a slow machine, or the work is in a worker. The Precision sweep is not slower than before.
+## Now: 9. Accessibility and phone pass
 
-Check: time the frames in Chromium with the CPU slowed four times, before and after. All results stay the same to the last bit: every reference test, and the files in `results/`.
+Done means: every control works from the keyboard, with a visible focus and a sensible order. At 200% text size nothing is cut off, overlaps or scrolls sideways, on a phone and on a desktop.
+
+Check: a browser test at 200% text for each tool, the axe run, and screenshots.
 
 ## Next
 

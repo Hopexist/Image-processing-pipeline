@@ -21,7 +21,7 @@ Stop a running `npm run preview` before `npm run e2e`: both use port 4174.
 - `src/engine/` is pure numerics with no DOM access. `plane`, `kernels` → `convolve`, `fft` → `fixed` → `edges` → `pipeline`. Nothing outside it does arithmetic on images.
 - `src/state.ts` holds one flat state object, its link encoding, and `settings()`, which turns it into engine input.
 - `src/ui/` holds the shared parts: image frames, the bit register, the chart, form fields.
-- `src/views/` has one file per tool. `compute` is slow and runs only when its inputs change; `paint` draws; `probe` runs whenever the inspected point moves.
+- `src/views/` has one file per tool. The slow part is a task in `src/compute.ts`, run in a worker when its inputs change. `accept` takes the result, `paint` draws it, and `probe` runs whenever the inspected point moves. Until a new result arrives, everything shown describes the last one.
 - `src/sweep.worker.ts` measures every word length off the main thread.
 - `scripts/results.ts` and the tests import the engine directly in Node. Keep the `.ts` in engine import paths, and use only erasable TypeScript there (no enums).
 

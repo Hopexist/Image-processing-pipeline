@@ -1,5 +1,5 @@
 import { exportConvolution } from '../engine/export.ts';
-import { type Settings, runConvolution } from '../engine/pipeline.ts';
+import type { runConvolution } from '../engine/pipeline.ts';
 import type { FixedConvolution } from '../engine/fixed.ts';
 import { factorise, isSigned, kernelSum, multiplications } from '../engine/kernels.ts';
 import { type Border, type Plane, borderIndex } from '../engine/plane.ts';
@@ -7,7 +7,7 @@ import { type Store, kernelOf } from '../state.ts';
 import { fmt, h } from '../ui/dom.ts';
 import { exportField } from '../ui/export.ts';
 import { type Field, coefField, segmented, select, slider, toggle } from '../ui/fields.ts';
-import { Frame, errorPaint, paint } from '../ui/frame.ts';
+import { Frame, errorPaint, greyPaint, paint } from '../ui/frame.ts';
 import { type View, errorCaption, quality, wipeCaption } from './view.ts';
 
 /** Editable coefficients. Editing a preset turns it into the custom kernel. */
@@ -51,8 +51,9 @@ function kernelEditor(store: Store): Field {
       inputs.forEach((el, i) => {
         values[i] = String(tidy(k.c[i]));
         if (document.activeElement === el) return;
-        el.value = k.size > 5 ? brief(k.c[i]) : values[i];
-        el.title = String(k.c[i]);
+        const text = k.size > 5 ? brief(k.c[i]) : values[i];
+        if (el.value !== text) el.value = text; // writing 49 boxes on every step costs layout
+        if (el.title !== String(k.c[i])) el.title = String(k.c[i]);
         el.removeAttribute('aria-invalid');
       });
     },
@@ -75,7 +76,7 @@ function splitField(store: Store): Field {
   };
 }
 
-export function convView(store: Store): View {
+export function convView(store: Store, image: () => Plane): View<ReturnType<typeof runConvolution>> {
   const pick = (x: number, y: number) => store.set({ x, y });
   const input = new Frame({ label: 'Input image', onpick: pick });
   const out = new Frame({ label: 'Convolved image', onpick: pick, wipe: true });
@@ -85,9 +86,9 @@ export function convView(store: Store): View {
   let border: Border = 'mirror';
   let r: ReturnType<typeof runConvolution>;
   let kernel = kernelOf(store.state);
-  let used: Settings;
   const sigma = slider(store, { key: 'sigma', label: 'Blur radius σ', min: 0.4, max: 3, step: 0.1, unit: 'px' });
   return {
+    task: 'conv',
     main: h('div', { class: 'frames' }, input.el, out.el, diff.el),
     detail,
     fields: [
@@ -98,7 +99,7 @@ export function convView(store: Store): View {
       select(store, 'border', 'Beyond the image edge', [['mirror', 'Mirror the image'], ['replicate', 'Repeat the edge pixel'], ['wrap', 'Wrap around'], ['zero', 'Black']]),
       coefField(store),
       segmented(store, 'rounding', 'Rounding', [['nearest', 'Nearest'], ['even', 'Half to even'], ['truncate', 'Truncate']]),
-      exportField(store, 'conv', ['coef', 'in', 'out'], 'the 32 × 32 pixels around the marked one', () => exportConvolution(img, used, store.state.x, store.state.y)),
+      exportField(store, 'conv', ['coef', 'in', 'out'], 'the 32 × 32 pixels around the marked one', (s, { x, y }) => exportConvolution(image(), s, x, y)),
     ],
     about: [
       'Convolution flips the kernel, lays it over each pixel, multiplies the overlapping numbers and adds them up.',
@@ -106,19 +107,18 @@ export function convView(store: Store): View {
       'Kernels made of whole numbers, such as Sobel, survive exactly once the word is long enough. A Gaussian never does, because its coefficients have no exact binary form.',
       'Some kernels are a column times a row, and can run as two short passes. That saves most of the multiplications, but the result of the first pass is rounded too. For the default Gaussian the price is small: between 1 and 2 dB on average over all word lengths on four of the five images, and on some lengths two passes even come out ahead.',
     ],
-    compute(i, settings) {
+    accept(result, i, settings) {
       img = i;
-      used = settings;
       border = settings.border;
       kernel = settings.kernel;
-      r = runConvolution(i, settings);
+      r = result;
     },
-    paint() {
+    paint(_, float) {
       const signed = isSigned(kernel);
       const show = (v: number) => (signed ? 128 + v / 2 : v);
-      paint(input.base, (i) => img.data[i]);
-      paint(out.base, (i) => show(r.float.data[i]));
-      paint(out.over, (i) => show(r.real.data[i]));
+      paint(input.base, greyPaint((i) => img.data[i]), float);
+      paint(out.base, greyPaint((i) => show(r.float.data[i])), float);
+      paint(out.over, greyPaint((i) => show(r.real.data[i])));
       paint(diff.base, errorPaint(r.float, r.real, r.error.psnr === Infinity ? 0 : r.error.max));
       input.caption.replaceChildren(h('span', { class: 'what' }, 'Input'));
       out.caption.replaceChildren(...wipeCaption(signed ? 'Mid-grey is zero' : 'Output'));

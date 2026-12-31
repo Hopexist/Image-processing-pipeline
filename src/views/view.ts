@@ -1,3 +1,4 @@
+import type { Result, Task } from '../compute.ts';
 import type { Settings } from '../engine/pipeline.ts';
 import type { ErrorStats } from '../engine/metrics.ts';
 import type { Plane } from '../engine/plane.ts';
@@ -6,15 +7,19 @@ import { fmt, h } from '../ui/dom.ts';
 import type { Field } from '../ui/fields.ts';
 import type { Word } from '../ui/register.ts';
 
-/** One tool. It builds its DOM once. `compute` is the slow part and runs only when its inputs change. */
-export interface View {
+/** One tool. It builds its DOM once. Its slow part runs in a worker, only when its inputs change, and `accept` takes the result. */
+export interface View<R extends Result = Result> {
+  task: Task;
   main: HTMLElement;
   detail: HTMLElement;
   fields: Field[];
   /** Plain explanation, shown last. */
   about: string[];
-  compute(img: Plane, settings: Settings, state: State): void;
-  paint(state: State): void;
+  /** Called when anything but the word length changes, before the result is there. */
+  prepare?(img: Plane, settings: Settings, state: State): void;
+  accept(result: R, img: Plane, settings: Settings): void;
+  /** `float` names everything that the input and the floating-point side depend on. */
+  paint(state: State, float: string): void;
   /** Mark the inspected point, fill the detail panel and return the word to show in the register. */
   probe(state: State): Word;
   verdict(state: State): string;

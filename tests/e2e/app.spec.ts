@@ -218,3 +218,46 @@ test('the integers can be downloaded, and match the settings', async ({ page }) 
   expect((await get('fft_tw_re.hex')).split('\n').slice(2)).toHaveLength(129); // 128 twiddles and the last line end
   expect(await get('fft.h')).toContain('#define FFT_TW_BITS (10)');
 });
+
+test('the tools work without their worker', async ({ page }) => {
+  await page.route('**/compute.worker*', (r) => r.abort());
+  await page.goto('/');
+  await expect(verdict(page)).toContainText('At 10 bits the output is typically 0.203');
+  await word(page).press('ArrowRight');
+  await expect(verdict(page)).toContainText('At 11 bits');
+});
+
+test('while a result is on its way, the page stays with the last one, and the newest request wins', async ({ page }) => {
+  await page.goto('/#tab=fourier');
+  await expect(verdict(page)).toContainText('At 10 bits');
+  // Every frame: the verdict, the register and the slider must speak of the same word length.
+  await page.evaluate(() => {
+    const w = window as unknown as { mixed: string[]; seen: Set<string> };
+    w.mixed = [];
+    w.seen = new Set();
+    const look = () => {
+      const bits = [document.querySelector('.verdict')!.textContent!.match(/At (\d+) bits/)![1], parseInt(document.querySelector('.reg-title')!.textContent!), document.querySelector('.strip')!.getAttribute('aria-valuenow')].map(String);
+      if (new Set(bits).size > 1) w.mixed.push(bits.join());
+      w.seen.add(bits[0]);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await word(page).focus();
+  for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowRight');
+  await expect(verdict(page)).toContainText('At 19 bits');
+  await expect(page.locator('#workspace')).toHaveAttribute('aria-busy', 'false');
+  expect(await page.evaluate(() => (window as unknown as { mixed: string[] }).mixed)).toEqual([]);
+});
+
+test('a download describes the settings on the page, even before their result is there', async ({ page }) => {
+  await page.goto('/');
+  await expect(verdict(page)).toContainText('At 10 bits');
+  const [file] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => {
+    document.querySelector('.strip')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }));
+    document.querySelector<HTMLButtonElement>('[aria-label="Download conv.h"]')!.click();
+  })]);
+  const text = readFileSync(await file.path(), 'utf8');
+  expect(text).toContain('Settings: bits=24');
+  expect(text).toContain('#define CONV_BITS (24)');
+});

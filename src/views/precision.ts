@@ -1,4 +1,4 @@
-import { type LimitCell, MAP_BITS, type Settings, type SweepRow, SWEEP_BITS, bitsFor, runConvolution } from '../engine/pipeline.ts';
+import { type LimitCell, MAP_BITS, type Settings, type SweepRow, SWEEP_BITS, bitsFor, type runConvolution } from '../engine/pipeline.ts';
 import type { Plane } from '../engine/plane.ts';
 import type { Store } from '../state.ts';
 import { SERIES, SweepChart } from '../ui/chart.ts';
@@ -11,7 +11,7 @@ import type { View } from './view.ts';
 const TARGET = 50;
 
 /** `changed` asks for a repaint. */
-export function precisionView(store: Store, changed: () => void): View {
+export function precisionView(store: Store, changed: () => void): View<ReturnType<typeof runConvolution>> {
   const chart = new SweepChart(TARGET, (bits) => store.set({ bits }));
   const main = h('div', { class: 'precision' }, chart.el);
   const cards = h('dl', { class: 'needs' });
@@ -58,6 +58,7 @@ export function precisionView(store: Store, changed: () => void): View {
   };
   const which = segmented(store, 'map', 'Operation', [['conv', 'Convolution'], ['fft', 'FFT']]);
   return {
+    task: 'conv',
     main,
     detail: h('div', { class: 'detail wide-detail' }, h('div', {}, h('h2', {}, `Shortest word that reaches ${TARGET} dB`), cards), chart.table,
       h('section', { class: 'limits-part' }, h('h2', {}, 'Which word sets the limit?'), which.el, map.el)),
@@ -75,15 +76,17 @@ export function precisionView(store: Store, changed: () => void): View {
       'The prediction is the textbook one: every rounding adds an independent error, spread evenly over one step. It is best for long words. Short words do better in the FFT than predicted, because most waves are then smaller than one step. They are rounded to nothing, and cost only their own small size. Long words do about 2 dB worse on all but the zone plate, because the errors are not independent. The spectrum of an image is mirrored, so its errors are mirrored too, and more of them end up in the picture. Edges and the FFT have no prediction while they work on the convolved image, and neither does a gradient without the square root.',
       'Coefficients and data need not have the same length. A convolution wants its coefficients about as long as its data. The twiddles of an FFT can be shorter: with 16-bit data that halves at every stage, 10-bit twiddles still reach 50 dB on all five images.',
     ],
-    compute(img, settings, state) {
+    prepare(img, settings, state) {
       input = { img, settings };
       const key = JSON.stringify([state.image === 'upload' ? ++uploads : state.image, { ...settings, bits: 0, coefBits: 0 }]);
       if (key !== mapped) cells = [];
       mapped = key;
       start(150);
     },
+    accept(result) {
+      conv = result;
+    },
     paint({ bits, coef, map: shown, model }) {
-      conv = runConvolution(input.img, { ...input.settings, bits });
       chart.update(rows, bits, model === 1);
       map.update(cells, shown, bits, coef);
       if (failed) main.append(retry);

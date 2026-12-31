@@ -18,6 +18,7 @@ Show what a word length costs. The same three operations run in floating point a
 10. **Separable convolution.** A row pass, a rounded result, and a column pass.
 11. **Cheaper gradient size.** |x| + |y| or max + 3/8 min in place of the integer square root, in fixed point only.
 12. **Export for hardware.** Coefficients, twiddles and test vectors as a C header and as hex files.
+13. **Speed.** The arithmetic of every tool runs in a worker, and pictures that did not change are not painted again.
 
 ## Decisions
 
@@ -45,7 +46,9 @@ Show what a word length costs. The same three operations run in floating point a
 | The export holds a 32 × 32 piece of the image, and one row for the FFT | Small enough to read and to simulate, and each piece is complete: the same rules, with its own border and its own shifts. |
 | Coefficients are exported already flipped, and a split kernel as 1 × n and n × 1 | The receiving side is then a plain sum of products, the same for one pass or two. |
 | Canny ties go to the left or upper pixel | Same as OpenCV, so the two can be compared pixel for pixel. |
-| 256 × 256 images | A power of two, and fast enough to follow a slider without a worker. |
+| 256 × 256 images | A power of two, and fast enough to follow a slider. |
+| One worker, and only the newest request waits | A slider then never builds a queue. The page keeps the last result, whole, until the next one is there, so that the picture, the bits and the sentence always agree. |
+| If the worker cannot load, the page does the work itself | Slower, but nothing is lost. |
 
 ## Findings
 
@@ -71,9 +74,11 @@ Show what a word length costs. The same three operations run in floating point a
 
 - The exported integers reproduce the expected output in a separate C program, bit for bit: 7 convolutions and 6 FFTs, from 6 to 24 bits, with every rounding, border and scaling.
 
+- Speed, with the page's CPU slowed four times in Chromium, medians of five steps of the word length. The longest block of the page went from 167 to about 50 ms for convolution, from 277 to under 50 for edges, and from 312 to 53 for Fourier. Fourier still misses the goal of 50 ms by a little: it is what is left of painting three pictures. The slowdown does not reach the worker, so these numbers say how free the page is, not how soon the result comes.
+- At full speed a new result shows after 38 ms for convolution and 78 ms for edges and Fourier.
+
 ## Backlog
 
 Take these in order. Each needs a reference or closed-form check, and a line in Findings with measured numbers.
 
-8. **Speed.** Move the per-frame work to a worker if a slider step takes over 50 ms on a slow machine. Measure first.
 9. **Accessibility and phone pass**, by keyboard and with 200% text.

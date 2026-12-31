@@ -1,5 +1,6 @@
 import { type Bundle, cHeader, hexFile } from '../engine/export.ts';
-import { type Store, encodeState } from '../state.ts';
+import type { Settings } from '../engine/pipeline.ts';
+import { type State, type Store, encodeState, settings } from '../state.ts';
 import { h } from './dom.ts';
 import type { Field } from './fields.ts';
 
@@ -9,8 +10,9 @@ function save(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** One button per file. Each file is made from the settings at the moment of the click. */
-export function exportField(store: Store, name: Bundle['name'], arrays: string[], vector: string, make: () => Bundle): Field {
+/** One button per file. Each file is made from the state at the moment of the click, not from the result on the page, which may still be on its way. */
+export function exportField(store: Store, name: Bundle['name'], arrays: string[], vector: string, build: (s: Settings, state: State) => Bundle): Field {
+  const make = () => build(settings(store.state), store.state);
   const made = () => `Settings: ${encodeState(store.state) || 'defaults'}${store.state.image === 'upload' ? ', on an image of your own' : ''}`;
   const button = (file: string, text: () => string) => h('button', { type: 'button', 'aria-label': `Download ${file}`, onclick: () => save(file, text()) }, file);
   return {

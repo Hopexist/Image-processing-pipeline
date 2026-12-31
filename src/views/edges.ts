@@ -1,11 +1,11 @@
 import type { Edges, Verdict } from '../engine/edges.ts';
 import { GRADIENTS } from '../engine/kernels.ts';
-import { runEdges } from '../engine/pipeline.ts';
+import type { runEdges } from '../engine/pipeline.ts';
 import type { Plane } from '../engine/plane.ts';
 import type { Store } from '../state.ts';
 import { fmt, h, svg } from '../ui/dom.ts';
 import { coefField, segmented, slider, toggle } from '../ui/fields.ts';
-import { Frame, edgePaint, errorPaint, paint } from '../ui/frame.ts';
+import { Frame, edgePaint, errorPaint, greyPaint, paint } from '../ui/frame.ts';
 import { type View, errorCaption, pairTable, quality, wipeCaption } from './view.ts';
 
 const REASON: Record<Verdict, string> = {
@@ -20,7 +20,7 @@ const arrow = (gx: number, gy: number, scale: number, cls: string) =>
   svg('line', { class: cls, x1: 60, y1: 60, x2: 60 + gx * scale, y2: 60 + gy * scale, 'marker-end': `url(#${cls})` });
 const head = (id: string, size: number) => svg('marker', { id, viewBox: '0 0 8 8', refX: 6, refY: 4, markerUnits: 'userSpaceOnUse', markerWidth: size, markerHeight: size, orient: 'auto' }, svg('path', { class: id, d: 'M0 0L8 4L0 8z' }));
 
-export function edgesView(store: Store): View {
+export function edgesView(store: Store): View<ReturnType<typeof runEdges>> {
   const pick = (x: number, y: number) => store.set({ x, y });
   const input = new Frame({ label: 'Input image', onpick: pick });
   const out = new Frame({ label: 'Edge image', onpick: pick, wipe: true });
@@ -30,6 +30,7 @@ export function edgesView(store: Store): View {
   let r: ReturnType<typeof runEdges>;
   let norm = 8;
   return {
+    task: 'edges',
     main: h('div', { class: 'frames' }, input.el, out.el, diff.el),
     detail,
     fields: [
@@ -49,24 +50,24 @@ export function edgesView(store: Store): View {
       'These are yes-or-no decisions, so a rounding error either changes nothing or flips a whole pixel. That is why a few edge pixels still move at word lengths where the gradient itself looks perfect.',
       'A square root is costly in hardware. |x| + |y| needs none, but makes a diagonal gradient up to 41% too large, so the thresholds pass more pixels there. The larger part plus ⅜ of the smaller one takes two shifts and two additions, and is never more than 6.8% too large or 2.8% too small. More bits do not remove either error.',
     ],
-    compute(i, settings) {
+    accept(result, i, settings) {
       img = i;
       norm = GRADIENTS[settings.edges.gradient].norm;
-      r = runEdges(i, settings);
+      r = result;
     },
-    paint({ edgeView }) {
-      paint(input.base, (i) => img.data[i]);
+    paint({ edgeView }, float) {
+      paint(input.base, greyPaint((i) => img.data[i]), float);
       input.caption.replaceChildren(h('span', { class: 'what' }, 'Input'));
       if (edgeView === 'edges') {
         const ink = (e: Edges) => (i: number) => (e.verdict[i] >= 3 ? 20 : 245);
-        paint(out.base, ink(r.float));
-        paint(out.over, ink(r.fixed));
+        paint(out.base, greyPaint(ink(r.float)), `${float} edges`);
+        paint(out.over, greyPaint(ink(r.fixed)));
         paint(diff.base, edgePaint(r.float.verdict, r.fixed.verdict));
         diff.caption.replaceChildren(h('span', { class: 'is-float' }, 'Float only'), h('span', { class: 'what' }, 'Grey: both'), h('span', { class: 'is-fixed' }, 'Fixed only'));
       } else {
         const peak = r.float.mag.data.reduce((a, b) => Math.max(a, b), 1e-9);
-        paint(out.base, (i) => 255 * Math.sqrt(r.float.mag.data[i] / peak));
-        paint(out.over, (i) => 255 * Math.sqrt(r.fixed.mag.data[i] / peak));
+        paint(out.base, greyPaint((i) => 255 * Math.sqrt(r.float.mag.data[i] / peak)), `${float} gradient`);
+        paint(out.over, greyPaint((i) => 255 * Math.sqrt(r.fixed.mag.data[i] / peak)));
         const max = r.error.psnr === Infinity ? 0 : r.error.max;
         paint(diff.base, errorPaint(r.float.mag, r.fixed.mag, max));
         diff.caption.replaceChildren(...errorCaption(max, 'grey levels per pixel'));

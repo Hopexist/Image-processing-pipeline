@@ -1,31 +1,30 @@
 import { binFrequency } from '../engine/fft.ts';
 import { exportFourier } from '../engine/export.ts';
 import { spectrumScale } from '../engine/fixed.ts';
-import { type Settings, runFourier } from '../engine/pipeline.ts';
+import type { runFourier } from '../engine/pipeline.ts';
 import type { Plane } from '../engine/plane.ts';
 import type { Store } from '../state.ts';
 import { fmt, h, withUnit } from '../ui/dom.ts';
 import { exportField } from '../ui/export.ts';
 import { coefField, segmented, select, slider, toggle } from '../ui/fields.ts';
-import { Frame, errorPaint, paint } from '../ui/frame.ts';
+import { Frame, errorPaint, greyPaint, paint } from '../ui/frame.ts';
 import { type View, errorCaption, pairTable, quality, wipeCaption } from './view.ts';
 
 /** Put zero frequency in the middle. */
 const bin = (u: number, n: number) => (u + n / 2) % n;
 
-export function fourierView(store: Store): View {
+export function fourierView(store: Store, image: () => Plane): View<ReturnType<typeof runFourier>> {
   const pick = (x: number, y: number) => store.set({ x, y });
   const spec = new Frame({ label: 'Spectrum, zero frequency in the middle', onpick: (u, v) => store.set({ u, v }), wipe: true });
   const out = new Frame({ label: 'Rebuilt image', onpick: pick, wipe: true });
   const diff = new Frame({ label: 'Difference map', onpick: pick });
   const detail = h('div', { class: 'detail' });
   let r: ReturnType<typeof runFourier>;
-  let img: Plane;
-  let used: Settings;
   const cutoff = slider(store, { key: 'cutoff', label: 'Cutoff', min: 0.01, max: 0.5, step: 0.01, unit: 'cycles/px' });
   const width = slider(store, { key: 'width', label: 'Band width', min: 0.02, max: 0.3, step: 0.01, unit: 'cycles/px' });
   const shape = segmented(store, 'shape', 'Edge of the filter', [['gauss', 'Gaussian'], ['butter', 'Butterworth'], ['ideal', 'Sharp']]);
   return {
+    task: 'fourier',
     main: h('div', { class: 'frames' }, spec.el, out.el, diff.el),
     detail,
     fields: [
@@ -38,7 +37,7 @@ export function fourierView(store: Store): View {
       toggle(store, 'chain', 'Use the convolved image as input'),
       coefField(store, 'Word length of twiddles and gains'),
       segmented(store, 'rounding', 'Rounding', [['nearest', 'Nearest'], ['even', 'Half to even'], ['truncate', 'Truncate']]),
-      exportField(store, 'fft', ['tw_re', 'tw_im', 'in_re', 'out_re', 'out_im'], 'the marked row of the image', () => exportFourier(img, used, store.state.y)),
+      exportField(store, 'fft', ['tw_re', 'tw_im', 'in_re', 'out_re', 'out_im'], 'the marked row of the image', (s, { y }) => exportFourier(image(), s, y)),
     ],
     about: [
       'The FFT splits the image into waves. The middle of the spectrum is the average brightness, and fine detail lies towards the corners. Removing waves and transforming back filters the image.',
@@ -48,28 +47,27 @@ export function fourierView(store: Store): View {
       'Block scaling must decide its shift before a stage runs. Guard bits let it wait: the stage is kept at full length, about twice the word, and then shifted by exactly what it needs. That is worth about one more bit. In hardware it costs a memory twice as wide, or running every stage twice.',
       'The worst error often sits in the top left corner. Rounding halves upwards leaves the same small bias in every wave, and equal waves add up at that one point. Rounding halves to even removes the spike.',
     ],
-    compute(i, settings) {
-      img = i;
-      used = settings;
-      r = runFourier(i, settings);
+    accept(result) {
+      r = result;
     },
-    paint() {
+    paint(_, float) {
       const { spectrum: a, fixedSpectrum: b, gain } = r;
       const scale = spectrumScale(b);
       const n = a.w;
       const logPeak = Math.log1p(n * n * 128);
-      const show = (re: Float64Array, im: Float64Array, k: number) => (i: number) => {
-        const j = bin(Math.floor(i / n), n) * n + bin(i % n, n);
-        return 255 * (Math.log1p(k * Math.sqrt(re[j] ** 2 + im[j] ** 2)) / logPeak) * (0.3 + 0.7 * gain[j]);
+      const middle = (n * n + n) / 2; // both sides are powers of two, so flipping their top bits moves zero frequency to the middle
+      const show = (re: Float64Array, im: Float64Array, k: number, first: number) => (i: number) => {
+        const j = i ^ middle;
+        const a = j === 0 ? first : re[j];
+        return 255 * (Math.log1p(k * Math.sqrt(a * a + im[j] * im[j])) / logPeak) * (0.3 + 0.7 * gain[j]);
       };
-      paint(spec.base, show(a.re, a.im, 1));
-      const whole = b.re.slice();
-      whole[0] += (r.centre * n * n) / scale; // what was subtracted belongs to the average
-      paint(spec.over, show(whole, b.im, scale));
+      paint(spec.base, greyPaint(show(a.re, a.im, 1, a.re[0])), float);
+      const whole = b.re[0] + (r.centre * n * n) / scale; // what was subtracted belongs to the average
+      paint(spec.over, greyPaint(show(b.re, b.im, scale, whole)));
       const signed = gain[0] === 0; // a band that starts at zero keeps the average
       const grey = (v: number) => (signed ? 128 + v : v);
-      paint(out.base, (i) => grey(r.float.data[i]));
-      paint(out.over, (i) => grey(r.fixed.data[i]));
+      paint(out.base, greyPaint((i) => grey(r.float.data[i])), float);
+      paint(out.over, greyPaint((i) => grey(r.fixed.data[i])));
       paint(diff.base, errorPaint(r.float, r.fixed, r.error.max));
       spec.caption.replaceChildren(...wipeCaption('Spectrum'));
       out.caption.replaceChildren(...wipeCaption(signed ? 'Mid-grey is zero' : 'Rebuilt'));

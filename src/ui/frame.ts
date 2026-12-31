@@ -2,40 +2,58 @@ import type { Plane } from '../engine/plane.ts';
 import { SIDE } from '../engine/images.ts';
 import { h } from './dom.ts';
 
-type Rgb = [number, number, number];
-/** Fills one pixel of an RGBA buffer. */
-export type Paint = (i: number) => number | Rgb;
+/** Colour of one pixel, packed the way canvas memory holds it: red in the lowest byte, then green, blue and alpha. */
+export type Paint = (i: number) => number;
 
-export function paint(canvas: HTMLCanvasElement, at: Paint) {
+const pack = (r: number, g: number, b: number) => (0xff000000 | (Math.round(b) << 16) | (Math.round(g) << 8) | Math.round(r)) >>> 0;
+const GREYS = Uint32Array.from({ length: 256 }, (_, v) => pack(v, v, v));
+
+/** Values from 0 to 255 as grey. Anything outside is clipped. */
+export const greyPaint = (at: (i: number) => number): Paint => (i) => {
+  const v = at(i);
+  return GREYS[v <= 0 ? 0 : v >= 255 ? 255 : (v + 0.5) | 0];
+};
+
+/** One pixel buffer for every canvas of a size, because a new one per picture keeps the garbage collector busy. */
+let buffer: ImageData | null = null;
+const holds = new WeakMap<HTMLCanvasElement, string>();
+
+/** With a `key`, a canvas that was last painted under the same key is left alone. */
+export function paint(canvas: HTMLCanvasElement, at: Paint, key = '') {
+  if (key && holds.get(canvas) === key) return;
+  holds.set(canvas, key);
   const ctx = canvas.getContext('2d')!;
-  const img = ctx.createImageData(canvas.width, canvas.height);
-  for (let i = 0; i < canvas.width * canvas.height; i++) {
-    const v = at(i);
-    for (let c = 0; c < 3; c++) img.data[4 * i + c] = typeof v === 'number' ? v : v[c];
-    img.data[4 * i + 3] = 255;
-  }
-  ctx.putImageData(img, 0, 0);
+  if (buffer?.width !== canvas.width || buffer.height !== canvas.height) buffer = ctx.createImageData(canvas.width, canvas.height);
+  const words = new Uint32Array(buffer.data.buffer);
+  for (let i = 0; i < words.length; i++) words[i] = at(i);
+  ctx.putImageData(buffer, 0, 0);
 }
 
+type Rgb = [number, number, number];
 const themeColour = (name: string): Rgb => {
   const hex = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
 };
-const mix = (a: Rgb, b: Rgb, t: number) => a.map((v, i) => v + (b[i] - v) * t) as Rgb;
 
 /** Cyan where fixed reads low, magenta where it reads high, neutral grey where they agree. */
 export function errorPaint(float: Plane, fixed: Plane, max: number): Paint {
   const [mid, low, high] = ['--even', '--float', '--fixed'].map(themeColour);
+  // One entry per step of an 8-bit colour, from all cyan over neutral to all magenta.
+  const table = Uint32Array.from({ length: 511 }, (_, k) => {
+    const [pole, t] = [k < 255 ? low : high, Math.abs(k - 255) / 255];
+    return pack(...mid.map((v, c) => v + (pole[c] - v) * t) as Rgb);
+  });
+  if (max <= 0) return () => table[255];
   return (i) => {
-    if (max <= 0) return mid;
-    const t = Math.max(-1, Math.min(1, (fixed.data[i] - float.data[i]) / max));
-    return mix(mid, t < 0 ? low : high, Math.sqrt(Math.abs(t))); // square root, so that small errors show
+    const t = (fixed.data[i] - float.data[i]) / max;
+    const strength = (255 * Math.sqrt(Math.min(1, Math.abs(t))) + 0.5) | 0; // square root, so that small errors show
+    return table[t < 0 ? 255 - strength : 255 + strength];
   };
 }
 
 /** Shared edges in grey, edges of one path only in that path's colour. */
 export function edgePaint(float: Uint8Array, fixed: Uint8Array): Paint {
-  const [mid, low, high, both] = ['--even', '--float', '--fixed', '--line'].map(themeColour);
+  const [mid, low, high, both] = ['--even', '--float', '--fixed', '--line'].map((name) => pack(...themeColour(name)));
   return (i) => (float[i] >= 3 ? (fixed[i] >= 3 ? both : low) : fixed[i] >= 3 ? high : mid);
 }
 

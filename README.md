@@ -75,7 +75,7 @@ The reference values come from code that shares nothing with the engine:
 | Canny on three photographs, with the square root and with \|x\| + \|y\| | OpenCV | every pixel |
 | Fixed-point convolution, FFT, and the whole edge and Fourier paths, 3 rounding modes | a second version on Python's exact integers | every bit |
 
-Convolution is also compared with multiplication in the Fourier domain. Browser tests cover both a desktop and a phone, with an accessibility check on each tool in both themes.
+Convolution is also compared with multiplication in the Fourier domain. The app does its arithmetic in a worker, so a slider step never waits for it. Browser tests cover both a desktop and a phone, with an accessibility check on each tool in both themes.
 
 ```bash
 npm run check                # unit tests, type check, build
