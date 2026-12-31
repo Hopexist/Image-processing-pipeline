@@ -280,7 +280,19 @@ test('on a phone a finger can scroll from anywhere, and every control is large e
   await page.goto('/#split=1');
   await expect(verdict(page)).toContainText('At 10 bits');
   const cdp = await page.context().newCDPSession(page);
+  // A swipe leaves the page gliding, and a place measured during that is no longer there when the finger lands.
+  const still = () => page.evaluate(() => new Promise<void>((done) => {
+    let [last, frames] = [scrollY, 0];
+    const look = () => {
+      frames = scrollY === last ? frames + 1 : 0;
+      last = scrollY;
+      if (frames < 10) requestAnimationFrame(look);
+      else done();
+    };
+    look();
+  }));
   const swipe = async (selector: string, dx: number, dy: number) => {
+    await still();
     const b = (await page.locator(selector).first().boundingBox())!;
     const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', step = 0) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: x + dx * step, y: y + dy * step }] });
@@ -298,6 +310,7 @@ test('on a phone a finger can scroll from anywhere, and every control is large e
   await expect(page.locator('.wipe').first()).toHaveAttribute('aria-valuenow', '50');
   await swipe('.strip', 100, 0);
   await expect(title).toContainText(/(18|19|20)-bit word/);
+  await still();
   const strip = page.locator('.strip');
   await strip.tap({ position: { x: (await strip.boundingBox())!.width / 2 - 4, y: 20 } });
   await expect(title).toContainText('12-bit word');
