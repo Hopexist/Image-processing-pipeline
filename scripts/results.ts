@@ -4,7 +4,7 @@ import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import type { Centre, Scaling } from '../src/engine/fixed.ts';
 import { testChart, zonePlate } from '../src/engine/images.ts';
-import { type LimitCell, MAP_BITS, SWEEP_BITS, type SweepRow, bitsFor, fourierSweeper, limiter, runConvolution, sweeper } from '../src/engine/pipeline.ts';
+import { type LimitCell, MAP_BITS, SWEEP_BITS, type SweepRow, bitsFor, fourierSweeper, limiter, runConvolution, runEdges, sweeper } from '../src/engine/pipeline.ts';
 import { factorise, multiplications } from '../src/engine/kernels.ts';
 import { plane } from '../src/engine/plane.ts';
 import { DEFAULTS, type State, settings } from '../src/state.ts';
@@ -13,6 +13,7 @@ const IMAGES = ['camera', 'coins', 'brick', 'chart', 'zone'];
 const FILTERS = ['low', 'high'] as const;
 const CENTRES: Centre[] = ['none', 'mid', 'mean'];
 const SCALINGS: Scaling[] = ['half', 'block', 'guard'];
+const SIZES = ['root', 'sum', 'mix'] as const;
 const SPLIT = ['gauss', 'box', 'sobelx'] as const;
 const load = (name: string) => name === 'chart' ? testChart() : name === 'zone' ? zonePlate()
   : plane(256, 256, Float64Array.from(readFileSync(new URL(`../public/images/${name}.gray`, import.meta.url))));
@@ -29,6 +30,14 @@ const tasks = {
   split: ({ image, kernel }: { image: string; kernel: State['kernel'] }): number[][] => {
     const img = load(image);
     return [0, 1].map((split) => SWEEP_BITS.map((bits) => runConvolution(img, settings({ ...DEFAULTS, kernel, split, bits })).error.psnr));
+  },
+  /** The gradient and the edges at each word length, for one way to get the size of the gradient. */
+  sizes: ({ image, size }: { image: string; size: State['size'] }) => {
+    const img = load(image);
+    return SWEEP_BITS.map((bits) => {
+      const { error, agreement } = runEdges(img, settings({ ...DEFAULTS, size, bits }));
+      return { bits, psnr: error.psnr, ...agreement };
+    });
   },
   limits: ({ image, coef, ...patch }: { image: string; coef: number } & Partial<State>): LimitCell[] => {
     const run = limiter(load(image), settings({ ...DEFAULTS, ...patch, image: DEFAULTS.image }));
@@ -59,8 +68,9 @@ if (!isMainThread) {
   /** Shortest word that reaches 50 dB, given a PSNR per word length. */
   const need = (psnr: number[]) => bitsFor(SWEEP_BITS.map((bits, i) => ({ bits, fftHalf: psnr[i] })), 'fftHalf', 50);
 
-  const [sweeps, splits, fouriers, limits] = await Promise.all([
+  const [sweeps, sizes, splits, fouriers, limits] = await Promise.all([
     Promise.all(IMAGES.map((image) => run('words', { image }))),
+    Promise.all(IMAGES.flatMap((image) => SIZES.map(async (size) => ({ image, size, rows: await run('sizes', { image, size }) })))),
     Promise.all(IMAGES.flatMap((image) => SPLIT.map(async (kernel) => ({ image, kernel, psnr: await run('split', { image, kernel }) })))),
     Promise.all(IMAGES.flatMap((image) => FILTERS.flatMap((filter) => CENTRES.map(async (centre) => ({ image, filter, centre, psnr: await run('fourier', { image: image as State['image'], filter, centre }) }))))),
     // Plain halving, and the best of the FFTs above.
@@ -81,6 +91,9 @@ if (!isMainThread) {
     ...IMAGES.flatMap((image, i) => sweeps[i].map((r) => [image, r.bits, ...ops.flatMap((o) => [f(r[o]), f(r.predicted[o]!)])].join(',')))]);
   write('fft-scaling.csv', ['image,filter,subtract,bits,fft_half_psnr_db,fft_block_psnr_db,fft_guard_psnr_db',
     ...fouriers.flatMap(({ image, filter, centre, psnr }) => SWEEP_BITS.map((bits, b) => [image, filter, centre, bits, ...psnr.map((p) => f(p[b]))].join(',')))]);
+  write('gradient-size.csv', ['image,size,bits,gradient_psnr_db,edge_pixels_both,edge_pixels_missed,edge_pixels_added',
+    ...sizes.flatMap(({ image, size, rows }) => rows.map((r) => [image, size, r.bits, f(r.psnr), r.both, r.onlyFloat, r.onlyFixed].join(',')))]);
+  for (const { image, size, rows } of sizes) console.log(image.padEnd(7), size.padEnd(4), ...[8, 10, 12, 16, 24].map((b) => rows[b - 6]).map((r) => `| ${r.bits} bits ${f(r.psnr)} dB, missed ${r.onlyFloat}, added ${r.onlyFixed}, of ${r.both + r.onlyFloat}`));
   const count = (kernel: State['kernel']) => {
     const whole = settings({ ...DEFAULTS, kernel }).kernel;
     const { row, col } = factorise(whole)!;

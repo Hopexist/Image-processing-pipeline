@@ -18,11 +18,13 @@ Run started 2026-12-31 00:50 UTC on `claude/optimistic-edison-wa20k2`. It stops 
 
 5. **Separable convolution.** Row and column passes match Python bit for bit in 72 cases. The default Gaussian needs 14 multiplications instead of 49, for 1.2 to 1.7 dB on four images. The review found that truncation was modelled as noise in the first pass, when it is an offset; that is fixed and checked by simulation.
 
-## Now: 6. Cheaper gradient size
+6. **Cheaper gradient size.** |x| + |y| and max + 3/8 min can replace the integer square root in the fixed path. The whole fixed edge path now has a second version in Python: 54 cases match in every gradient, size and verdict. |x| + |y| matches OpenCV's `L2gradient=False` on every pixel of three photographs, and both errors reach their closed-form bounds. Also fixed: floating-point noise decided ties on the test chart, which had 6222 edge pixels where 4800 is right.
 
-Done means: the fixed edge path can use |gx| + |gy| or max + 3/8 min instead of the integer square root. The Edges tool, the sweep, the results and the README show how many edge pixels that changes.
+## Now: 7. Export for hardware
 
-Check: codes match Python's exact integers, the edges from |gx| + |gy| match OpenCV's `L2gradient=False`, and the error bounds match their closed forms.
+Done means: the coefficients, twiddles and test vectors of the current settings can be downloaded as a C header and as hex files, and the Convolution and Fourier tools offer them.
+
+Check: a test reads both formats back and gets the engine's codes. Outside the engine, a C program compiled from the header must reproduce the expected output bit for bit.
 
 ## Next
 

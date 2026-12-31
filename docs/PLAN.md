@@ -16,6 +16,7 @@ Show what a word length costs. The same three operations run in floating point a
 8. **Separate word lengths** for the data and for coefficients, twiddles and gains, with a map of which one sets the limit.
 9. **Predicted noise.** The textbook model beside every measured line on the Precision chart.
 10. **Separable convolution.** A row pass, a rounded result, and a column pass.
+11. **Cheaper gradient size.** |x| + |y| or max + 3/8 min in place of the integer square root, in fixed point only.
 
 ## Decisions
 
@@ -37,6 +38,9 @@ Show what a word length costs. The same three operations run in floating point a
 | Headroom after the filter comes from its impulse response, for the worst image it could meet | A sharp filter overshoots. Without room it clips, and more bits do not help. The rule looks only at the filter, so it holds for every image, and it costs nothing for a Gaussian low-pass. |
 | Guard bits keep the whole exact result, not one or two extra bits | It is the best that choosing a shift per stage can do, and it still rounds once per stage. Fewer guard bits would round twice. |
 | Nothing is subtracted by default | The plain FFT is the textbook case, and it is what older links mean. |
+| The cheap gradient sizes keep the same thresholds | OpenCV does the same without `L2gradient`, and the change in edges is then the full price. |
+| max + 3/8 min, not another pair of constants | Two shifts and two additions, exact until one rounding. Its error runs from −2.8% to +6.8%. |
+| Float magnitudes drop their last bits before Canny | On a clean step two pixels tie exactly. Errors near 1e-15 used to pick the winner, which put 1422 needless edge pixels on the test chart. |
 | Canny ties go to the left or upper pixel | Same as OpenCV, so the two can be compared pixel for pixel. |
 | 256 × 256 images | A power of two, and fast enough to follow a slider without a worker. |
 
@@ -58,11 +62,14 @@ Show what a word length costs. The same three operations run in floating point a
 - Two passes for the default Gaussian: 14 multiplications instead of 49. Averaged over all 19 word lengths it loses 1.2 to 1.7 dB on four images and gains 1.1 dB on the test chart. Single lengths range from 9.5 dB worse (Camera, 14 bits) to 7.8 dB better (Camera, 9 bits), because the two sets of coefficients round differently. Camera reaches 50 dB with 8 bits instead of 9.
 - The 5 × 5 box goes from 25 to 10 and loses 2.2 to 2.6 dB on the same four images. Sobel goes from 6 to 5 and is unchanged from 9 bits up.
 
+- Without the square root, edges change and stay changed. At 24 bits, where the root changes none on the photographs and the zone plate, |x| + |y| changes 982 pixels on Camera (3253 edge pixels in floating point), 1714 on Coins (5511), 783 on Brick (8957) and 372 on the zone plate (5592). Most are additions. max + 3/8 min changes 272, 513, 220 and 64.
+- At 10 bits the root changes 202, 586, 314 and 134 pixels on those images, max + 3/8 min 385, 707, 421 and 162, and |x| + |y| 967, 1685, 887 and 398.
+- On the test chart many edges are exact ties. In fixed point one rounding step can break a tie, which moves the edge sideways by a pixel: 1519 pixels still differ at 24 bits. No word length cures that, and neither side is wrong.
+
 ## Backlog
 
 Take these in order. Each needs a reference or closed-form check, and a line in Findings with measured numbers.
 
-6. **Cheaper gradient size.** |gx| + |gy| and alpha-max-beta-min beside the integer square root, judged by the edges they change.
 7. **Export for hardware.** Coefficients, twiddles and test vectors as a C header and as hex files, with a test that reads them back.
 8. **Speed.** Move the per-frame work to a worker if a slider step takes over 50 ms on a slow machine. Measure first.
 9. **Accessibility and phone pass**, by keyboard and with 200% text.

@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { convolve } from '../../src/engine/convolve.ts';
-import { TAN_22_5, canny, fixedEdges, floatEdges, sector } from '../../src/engine/edges.ts';
+import { TAN_22_5, type GradientSize, canny, fixedEdges, floatEdges, sector, vectorSize } from '../../src/engine/edges.ts';
 import { convolveFft, fft2, ifft2, radialFilter } from '../../src/engine/fft.ts';
 import { type FixedPlane, encodeKernel, fixedConvolve, fixedTransform, isqrt, pixels, pixelsToWords, shiftRound, spectrumScale, toReal } from '../../src/engine/fixed.ts';
 import { testChart, zonePlate } from '../../src/engine/images.ts';
 import { FIXED_KERNELS, GRADIENTS, factorise, gaussian, multiplications } from '../../src/engine/kernels.ts';
 import { compare } from '../../src/engine/metrics.ts';
 import { convolutionNoise, fourierNoise, gradientNoise, separableNoise } from '../../src/engine/noise.ts';
-import { runConvolution, runFourier, sweeper } from '../../src/engine/pipeline.ts';
+import { runConvolution, runEdges, runFourier, sweeper } from '../../src/engine/pipeline.ts';
 import { type Border, type Plane, borderIndex, plane } from '../../src/engine/plane.ts';
 import { DEFAULTS, settings } from '../../src/state.ts';
 import ref from './reference.json';
@@ -93,10 +93,19 @@ describe('Canny', () => {
   it('points gradients at the brighter side, in grey levels per pixel', () => {
     const ramp = plane(8, 8, Float64Array.from({ length: 64 }, (_, i) => (i % 8) * 5));
     for (const gradient of ['sobel', 'prewitt', 'scharr'] as const) {
-      const e = floatEdges(ramp, { gradient, sigma: 0, low: 1, high: 2, border: 'replicate' });
+      const e = floatEdges(ramp, { gradient, sigma: 0, low: 1, high: 2, size: 'root', border: 'replicate' });
       expect(e.gx.data[27]).toBeCloseTo(5, 12);
       expect(e.gy.data[27]).toBeCloseTo(0, 12);
     }
+  });
+
+  it('finds the same edges after adding a constant, also where two pixels tie', () => {
+    // Only the last bits of the doubles change. They used to decide the ties on the test chart.
+    const o = { gradient: 'sobel', sigma: 1.4, low: 3, high: 8, size: 'root', border: 'mirror' } as const;
+    const chart = testChart();
+    const kept = (add: number) => Array.from(floatEdges({ ...chart, data: chart.data.map((v) => v + add) }, o).verdict).join('');
+    const plain = kept(0);
+    for (const add of [1, 3, 100]) expect(kept(add) === plain).toBe(true);
   });
 
   it('sorts directions into four sectors', () => {
@@ -195,7 +204,7 @@ describe('fixed point', () => {
 
   it('fixed edges agree with float edges at 24 bits, apart from ties', () => {
     const p = photo('camera');
-    const o = { gradient: 'sobel', sigma: 1.4, low: 3, high: 8, border: 'mirror' } as const;
+    const o = { gradient: 'sobel', sigma: 1.4, low: 3, high: 8, size: 'root', border: 'mirror' } as const;
     const a = floatEdges(p, o);
     const b = fixedEdges(p, o, 24, 'nearest');
     const differ = a.verdict.reduce((n, v, i) => n + (v >= 3 !== b.verdict[i] >= 3 ? 1 : 0), 0);
@@ -259,7 +268,7 @@ describe('noise model', () => {
   });
 
   it('predicts the gradient on a ramp, where only the last roundings are left', () => {
-    const o = { gradient: 'sobel', sigma: 0, low: 3, high: 8, border: 'mirror' } as const;
+    const o = { gradient: 'sobel', sigma: 0, low: 3, high: 8, size: 'root', border: 'mirror' } as const;
     const e = fixedEdges(p, o, 8, 'nearest');
     // By hand: 11 bits hold a Sobel sum, so 8 bits leave a step of 8. Two roundings of 8²/12, averaged, and one of 8²/3.
     expect(gradientNoise(p, o, e, 'nearest')).toBeCloseTo((64 / 12 + 64 / 3) / 64, 12);
@@ -307,5 +316,61 @@ describe('a kernel split into a row and a column', () => {
     const p = photo('camera');
     const s = settings({ ...DEFAULTS, split: 1, bits: 9 });
     expect(sweeper(p, s)(9).conv).toBe(runConvolution(p, s).error.psnr);
+  });
+});
+
+describe('ways to get the size of a gradient', () => {
+  const codes = (e: ReturnType<typeof fixedEdges>) => [e.stages.x.out, e.stages.y.out, e.code].map((p) => Array.from(p.data));
+
+  it.each(ref.fixedEdges.cases)('the whole edge path is bit-exact: $size, $gradient, σ $sigma, $bits bits, $coef-bit constants, $mode', (c) => {
+    const p = plane(ref.fixedEdges.w, ref.fixedEdges.h, Float64Array.from(ref.fixedEdges.data));
+    const o = { gradient: c.gradient as 'sobel', sigma: c.sigma, low: c.low, high: c.high, size: c.size as GradientSize, border: c.border as Border };
+    const got = fixedEdges(p, o, c.bits, c.mode as 'even', c.coef);
+    expect(got.code.frac).toBe(c.frac);
+    expect(codes(got)).toEqual([c.x, c.y, c.code]);
+    expect(Array.from(got.verdict).join('')).toBe(c.verdict);
+  });
+
+  it.each(ref.cannySum)('|x| + |y| matches OpenCV without L2gradient, pixel for pixel, on $image', (c) => {
+    const o = { gradient: 'sobel', sigma: 0, low: c.low / 8, high: c.high / 8, size: 'sum', border: 'mirror' } as const;
+    const { verdict } = fixedEdges(photo(c.image), o, 16, 'nearest'); // 16 bits give tan(22.5°) the 15 fraction bits it has in OpenCV
+    const want = new Uint8Array(65536);
+    for (let i = 0; i < c.runs.length; i += 2) want.fill(1, c.runs[i], c.runs[i + 1]);
+    expect(want.reduce((a, b) => a + b)).toBe(c.count);
+    expect(verdict.every((v, i) => v >= 3 === (want[i] === 1))).toBe(true);
+  });
+
+  it('stays within the closed-form bounds in every direction, and reaches them', () => {
+    const range = (how: GradientSize) => {
+      let [lo, hi] = [Infinity, 0];
+      for (let deg = 0; deg < 360; deg += 0.25) {
+        const [x, y] = [Math.cos, Math.sin].map((f) => Math.round(2 ** 22 * f((deg * Math.PI) / 180)));
+        const ratio = vectorSize(x, y, how, 'nearest') / Math.hypot(x, y);
+        [lo, hi] = [Math.min(lo, ratio), Math.max(hi, ratio)];
+      }
+      return [lo, hi];
+    };
+    // |x| + |y| is exact along the axes and √2 too long on a diagonal. max + 3/8 min peaks where the slope is 3/8.
+    for (const [how, lo, hi] of [['root', 1, 1], ['sum', 1, Math.SQRT2], ['mix', 11 / 8 / Math.SQRT2, Math.sqrt(73) / 8]] as const) {
+      const [a, b] = range(how);
+      expect(a).toBeCloseTo(lo, 5);
+      expect(b).toBeCloseTo(hi, 5);
+    }
+  });
+
+  it('fits the word even with both parts at the negative end', () => {
+    // A black and white diagonal step drives both parts of the gradient to the same end.
+    for (const size of ['root', 'sum', 'mix'] as const) for (const step of [1, -1]) {
+      const p = plane(8, 8, Float64Array.from({ length: 64 }, (_, i) => ((i % 8) + Math.floor(i / 8) - 7) * step > 0 ? 255 : 0));
+      const { code } = fixedEdges(p, { gradient: 'scharr', sigma: 0, low: 3, high: 8, size, border: 'mirror' }, 6, 'truncate');
+      expect(Math.max(...code.data)).toBeLessThan(64);
+    }
+  });
+
+  it('is left out of the noise model unless it is the root', () => {
+    const row = (size: GradientSize) => sweeper(photo('coins'), settings({ ...DEFAULTS, size }))(10);
+    expect(row('root').predicted.gradient).toBeGreaterThan(0);
+    expect(row('sum').predicted.gradient).toBeNull();
+    expect(row('sum').edgesDiffer).toBe((({ onlyFloat, onlyFixed }) => onlyFloat + onlyFixed)(runEdges(photo('coins'), settings({ ...DEFAULTS, size: 'sum' })).agreement));
   });
 });

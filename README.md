@@ -28,6 +28,7 @@ Settings: Gaussian blur with σ = 1, Sobel after a σ = 1.4 blur, and a forward 
 - **The textbook noise model is close for long words.** At 24 bits it is within 0.1 dB for convolution on every image but the test chart. For the FFT it is about 2 dB too kind on every image but the zone plate, because the errors in a mirrored spectrum are not independent. For short words it is far too harsh, by 7 dB at 10 bits on Camera: most waves are then smaller than one step, and rounding them away costs little.
 - **Two short passes are almost as good as one long one.** The 7 × 7 Gaussian is a column times a row, so it can run with 14 multiplications per pixel instead of 49. The extra rounding costs 1.2 to 1.7 dB on average over all word lengths on four images, and gains 1.1 dB on the test chart. A 5 × 5 box goes from 25 to 10, for 2.2 to 2.6 dB on the same four.
 - **Edges move before the gradient looks wrong.** Canny makes yes-or-no decisions. On the camera image at 10 bits the gradient is at 66 dB, yet 202 of 3318 edge pixels differ.
+- **Leaving out the square root costs more edges than short words do.** With |x| + |y|, 967 edge pixels change on Camera at 10 bits instead of 202, and more bits do not bring them back. The larger part plus 3/8 of the smaller one changes 385 at 10 bits and 272 at 24.
 
 ![The Precision tool: PSNR against word length for every measurement](docs/images/precision.png)
 
@@ -45,7 +46,7 @@ Your own images stay in the browser. They are cropped to a square, scaled to 256
 ## What you can do
 
 - **Convolution:** pick or edit a kernel, and see the pixels, the integer coefficients, the exact sum and the accumulator width it needs. Split a kernel into a row and a column where that is possible.
-- **Edges:** see where the two versions disagree, and why each pixel was kept or dropped.
+- **Edges:** see where the two versions disagree, and why each pixel was kept or dropped. Try the gradient without its square root.
 - **Fourier:** filter by frequency, choose how the FFT makes room and what to subtract first, and see how many bits each FFT stage shifts out.
 - **Precision:** sweep every word length for your own kernel, filter and image, and see on a map whether the data or the coefficients set the limit.
 
@@ -64,8 +65,8 @@ The reference values come from code that shares nothing with the engine:
 | Convolution, 4 border modes, also as two 1-D passes | SciPy | within 1e-10 |
 | 2-D FFT | NumPy | within 1e-9 |
 | Rounding-noise model | simulated random errors in NumPy | within 5% |
-| Canny on three photographs | OpenCV | every pixel |
-| Fixed-point convolution, FFT and the whole Fourier path, 3 rounding modes | a second version on Python's exact integers | every bit |
+| Canny on three photographs, with the square root and with \|x\| + \|y\| | OpenCV | every pixel |
+| Fixed-point convolution, FFT, and the whole edge and Fourier paths, 3 rounding modes | a second version on Python's exact integers | every bit |
 
 Convolution is also compared with multiplication in the Fourier domain. Browser tests cover both a desktop and a phone, with an accessibility check on each tool in both themes.
 

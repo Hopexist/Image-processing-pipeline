@@ -5,7 +5,7 @@ import { bitsOf, weight } from '../../src/ui/register.ts';
 describe('links', () => {
   it('round-trips, and leaves defaults out', () => {
     expect(encodeState(DEFAULTS)).toBe('');
-    const s: State = { ...DEFAULTS, tab: 'fourier', bits: 17, kernel: 'custom', custom: '1 2 3 4 5 6 7 8 9', filter: 'band', chain: 1, low: 0, scaling: 'none', centre: 'mean', coef: 12, map: 'fft', model: 1, split: 1 };
+    const s: State = { ...DEFAULTS, tab: 'fourier', bits: 17, kernel: 'custom', custom: '1 2 3 4 5 6 7 8 9', filter: 'band', chain: 1, low: 0, scaling: 'none', centre: 'mean', coef: 12, map: 'fft', model: 1, split: 1, size: 'mix' };
     expect(decodeState(`#${encodeState(s)}`)).toEqual(s);
   });
   it('falls back on anything it does not know', () => {

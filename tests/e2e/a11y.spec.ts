@@ -1,22 +1,19 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
-const screens = ['', '#kernel=sobelx&bits=6', '#split=1&bits=24', '#kernel=motion&split=1', '#tab=edges', '#tab=edges&edgeView=gradient', '#tab=fourier&filter=band', '#tab=fourier&scaling=block', '#tab=fourier&scaling=guard&centre=mean', '#tab=precision', '#tab=precision&map=fft&coef=12&model=1'];
+const screens = ['', '#kernel=sobelx&bits=6', '#split=1&bits=24', '#kernel=motion&split=1', '#tab=edges', '#tab=edges&edgeView=gradient', '#tab=edges&size=mix', '#tab=fourier&filter=band', '#tab=fourier&scaling=block', '#tab=fourier&scaling=guard&centre=mean', '#tab=precision', '#tab=precision&map=fft&coef=12&model=1'];
 
-for (const colorScheme of ['light', 'dark'] as const) {
-  test(`no accessibility problems, ${colorScheme}`, async ({ browser }, info) => {
-    test.setTimeout(90_000);
-    const context = await browser.newContext({ ...info.project.use, colorScheme });
-    for (const hash of screens) {
-      const page = await context.newPage();
+for (const colorScheme of ['light', 'dark'] as const) for (const hash of screens) {
+  test.describe(colorScheme, () => {
+    test.use({ colorScheme });
+    test(`no accessibility problems at /${hash}`, async ({ page }) => {
+      test.setTimeout(90_000);
       await page.goto(`/${hash}`);
       await expect(page.locator('.verdict')).not.toBeEmpty();
       await expect(page.locator('[aria-busy=true]')).toHaveCount(0, { timeout: 60_000 });
       const { violations } = await new AxeBuilder({ page }).analyze();
-      expect(violations.map((v) => `${hash} ${v.id}: ${v.nodes.map((n) => `${n.target} ${n.failureSummary}`).join(', ')}`)).toEqual([]);
-      await page.close();
-    }
-    await context.close();
+      expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => `${n.target} ${n.failureSummary}`).join(', ')}`)).toEqual([]);
+    });
   });
 }
 

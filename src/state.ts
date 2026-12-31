@@ -1,3 +1,4 @@
+import type { GradientSize } from './engine/edges.ts';
 import type { FilterKind, FilterShape } from './engine/fft.ts';
 import { MAX_BITS, MIN_BITS, type Centre, type Rounding, type Scaling } from './engine/fixed.ts';
 import { FIXED_KERNELS, type GradientId, type Kernel, type KernelId, gaussian } from './engine/kernels.ts';
@@ -23,6 +24,8 @@ export interface State {
   /** Run the kernel as a row and then a column. */
   split: number;
   gradient: GradientId;
+  /** How fixed point gets the size of the gradient. */
+  size: GradientSize;
   smooth: number;
   low: number;
   high: number;
@@ -50,7 +53,7 @@ export interface State {
 export const DEFAULTS: State = {
   tab: 'conv', image: 'camera', bits: 10, coef: 0, rounding: 'nearest', border: 'mirror',
   kernel: 'gauss', sigma: 1, custom: '0 -1 0 -1 5 -1 0 -1 0', split: 0,
-  gradient: 'sobel', smooth: 1.4, low: 3, high: 8, edgeView: 'edges',
+  gradient: 'sobel', size: 'root', smooth: 1.4, low: 3, high: 8, edgeView: 'edges',
   filter: 'low', shape: 'gauss', cutoff: 0.12, width: 0.08, scaling: 'half', centre: 'none',
   chain: 0, map: 'conv', model: 0, x: 75, y: 54, u: 140, v: 120,
 };
@@ -64,6 +67,7 @@ const CHOICES: { [K in keyof State]?: readonly State[K][] } = {
   kernel: ['gauss', 'box', 'motion', 'sharpen', 'emboss', 'laplacian', 'sobelx', 'sobely', 'identity', 'custom'],
   split: [0, 1],
   gradient: ['sobel', 'prewitt', 'scharr'],
+  size: ['root', 'sum', 'mix'],
   edgeView: ['edges', 'gradient'],
   filter: ['none', 'low', 'high', 'band'],
   shape: ['ideal', 'gauss', 'butter'],
@@ -121,7 +125,7 @@ export const kernelOf = (s: State): Kernel =>
 
 export const settings = (s: State): Settings => ({
   bits: s.bits, coefBits: s.coef || null, rounding: s.rounding, border: s.border, kernel: kernelOf(s), split: s.split === 1,
-  edges: { gradient: s.gradient, sigma: s.smooth, low: s.low, high: s.high },
+  edges: { gradient: s.gradient, size: s.size, sigma: s.smooth, low: s.low, high: s.high },
   filter: { kind: s.filter, shape: s.shape, cutoff: s.cutoff, width: s.width },
   scaling: s.scaling, centre: s.centre, chain: s.chain === 1,
 });

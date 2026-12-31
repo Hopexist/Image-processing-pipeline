@@ -188,3 +188,13 @@ test('a sweep that cannot start says so, and can be tried again', async ({ page 
   await expect(verdict(page)).toContainText('Measuring');
   await expect(page.getByRole('button', { name: 'Measure again' })).toHaveCount(0);
 });
+
+test('a gradient size without a square root changes only the fixed-point side', async ({ page }) => {
+  await page.goto('/#tab=edges');
+  const steep = page.locator('.pairs tr', { hasText: 'Steepness' }).locator('td');
+  await expect(steep.nth(0)).toHaveText('40.729');
+  await page.getByLabel('|x| + |y|').check();
+  await expect(page).toHaveURL(/size=sum/);
+  await expect(steep.nth(0)).toHaveText('40.729');
+  await expect(steep.nth(1)).toHaveText('55.5'); // 20.25 + 35.25
+});

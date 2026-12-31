@@ -2,7 +2,7 @@
 
   convolution   scipy.ndimage.convolve
   FFT           numpy.fft
-  Canny         cv2.Canny on given integer gradients
+  Canny         cv2.Canny on given integer gradients, with and without the square root
   fixed point   written here again, from the documented rules, on Python's exact integers
 
 Run: pip install -r scripts/requirements.txt && python scripts/make_reference.py
@@ -368,6 +368,100 @@ for bits, coef_bits, mode in ((12, 24, "nearest"), (24, 10, "nearest"), (12, 11,
     second = fixed_line(*first, col, 0, bits, coef_bits, "nearest", "mirror")
     steps = [coef_step(row, coef_bits), 2.0 ** -first[1], coef_step(col, coef_bits), 2.0 ** -second[1]]
     ref["splitNoise"].append({"bits": bits, "coef": coef_bits, "mode": mode, "mse": simulate_split(tall, np.array(row), np.array(col), steps, 6000, mode == "truncate")})
+
+# The whole fixed edge path, with three ways to get the size of the gradient.
+rng = np.random.default_rng(2030)
+
+
+def fixed_plane(codes, in_frac, lo, hi, kernel, bits, coef_bits, mode, border):
+    """One 2-D convolution of integers whose real values lie in [lo, hi]. Same rules as `fixed_line`."""
+    taps = [float(v) for v in kernel.ravel()]
+    limit, frac = 2 ** (coef_bits - 1), 26
+    while any(not -limit <= encode(v, frac) < limit for v in taps):
+        frac -= 1
+    c = [encode(v, frac) for v in taps]
+    while frac > 0 and any(c) and all(v % 2 == 0 for v in c):
+        c, frac = [v // 2 for v in c], frac - 1
+    lo, hi = min(lo, 0), max(hi, 0)
+    new_lo, new_hi = sum(v * (lo if v > 0 else hi) for v in taps), sum(v * (hi if v > 0 else lo) for v in taps)
+    integer = max(0, math.ceil(math.log2(max(new_hi, -new_lo) + 1e-9)))
+    out_frac = min(frac + in_frac, bits - 1 - integer)
+    total = ndimage.convolve(codes, np.array(c, np.int64).reshape(kernel.shape), mode=MODES[border], cval=0)
+    out = [clip(rnd(Fraction(int(t)) / pow2(frac + in_frac - out_frac), mode), bits) for t in total.ravel()]
+    return np.array(out, np.int64).reshape(codes.shape), out_frac, new_lo, new_hi
+
+
+def canny_classes(gx, gy, size, low, high, tan, one):
+    """0 below the low threshold, 1 not a peak, 2 weak and alone, 3 weak and joined to a strong pixel, 4 strong."""
+    h, w = size.shape
+    at = lambda y, x: int(size[y, x]) if 0 <= y < h and 0 <= x < w else 0  # noqa: E731
+    out = np.zeros((h, w), int)
+    for y in range(h):
+        for x in range(w):
+            here, dx, dy = at(y, x), int(gx[y, x]), int(gy[y, x])
+            if here <= low:
+                continue
+            # The direction is nearest to an axis when the smaller part is under tan(22.5 degrees) of the larger.
+            if abs(dy) * one < abs(dx) * tan:
+                peak = here > at(y, x - 1) and here >= at(y, x + 1)
+            elif abs(dy) * one > abs(dx) * (tan + 2 * one):
+                peak = here > at(y - 1, x) and here >= at(y + 1, x)
+            else:
+                side = -1 if (dx < 0) != (dy < 0) else 1
+                peak = here > at(y - 1, x - side) and here > at(y + 1, x + side)
+            out[y, x] = 1 if not peak else 4 if here > high else 2
+    groups, _ = ndimage.label(out >= 2, structure=np.ones((3, 3)))
+    joined = np.isin(groups, np.unique(groups[out == 4]))
+    out[(out == 2) & joined] = 3
+    return out
+
+
+def gradient_size(x, y, how, mode):
+    x, y = abs(int(x)), abs(int(y))
+    if how == "root":
+        return math.isqrt(x * x + y * y)
+    return x + y if how == "sum" else rnd(max(x, y) + Fraction(3, 8) * min(x, y), mode)
+
+
+def bell2(sigma):
+    r = max(1, math.ceil(3 * sigma))
+    line = np.arange(-r, r + 1) ** 2
+    g = np.exp(-(line[:, None] + line[None, :]) / (2 * sigma * sigma))
+    return g / g.sum()
+
+
+DERIVATIVES = {"sobel": (1, 2), "prewitt": (1, 1), "scharr": (3, 10)}
+blobs = ndimage.gaussian_filter(rng.normal(size=(20, 24)), 1.5, mode="wrap")
+scene = np.clip(128 + 90 * blobs / blobs.std() + rng.normal(0, 4, blobs.shape), 0, 255).round().astype(np.int64)
+ref["fixedEdges"] = {"w": 24, "h": 20, "data": flat(scene), "cases": []}
+for gradient, sigma, border in (("sobel", 1.4, "mirror"), ("prewitt", 0, "replicate"), ("scharr", 0.8, "zero")):
+    a, b = DERIVATIVES[gradient]
+    dx = np.array([[a, 0, -a], [b, 0, -b], [a, 0, -a]], float)
+    norm = 4 * a + 2 * b
+    for how in ("root", "sum", "mix"):
+        for bits, coef_bits, mode in ((6, 6, "nearest"), (8, 8, "truncate"), (10, 10, "nearest"), (12, 7, "even"), (16, 16, "even"), (24, 24, "nearest")):
+            stage = (scene, 0, 0, 255)
+            if sigma:
+                stage = fixed_plane(*stage, bell2(sigma), bits, coef_bits, mode, border)
+            x, frac, *_ = fixed_plane(*stage, dx, bits, coef_bits, mode, border)
+            y, *_ = fixed_plane(*stage, dx.T, bits, coef_bits, mode, border)
+            size = np.array([min(2**bits - 1, gradient_size(p, q, how, mode)) for p, q in zip(x.ravel(), y.ravel())]).reshape(x.shape)
+            low, high = 9, 20
+            tf = coef_bits - 1
+            found = canny_classes(x, y, size, encode(low * norm, frac), encode(high * norm, frac), encode(math.sqrt(2) - 1, tf), 2**tf)
+            ref["fixedEdges"]["cases"].append({
+                "gradient": gradient, "sigma": sigma, "border": border, "size": how, "bits": bits, "coef": coef_bits, "mode": mode, "low": low, "high": high,
+                "frac": frac, "x": flat(x), "y": flat(y), "code": flat(size), "verdict": "".join(str(v) for v in found.ravel()),
+            })
+
+ref["cannySum"] = []
+for name in ("camera", "coins", "brick"):
+    photo = np.frombuffer((ROOT / "public/images" / f"{name}.gray").read_bytes(), np.uint8).reshape(256, 256)
+    gx = cv2.Sobel(photo, cv2.CV_16S, 1, 0, ksize=3, borderType=cv2.BORDER_REFLECT_101)
+    gy = cv2.Sobel(photo, cv2.CV_16S, 0, 1, ksize=3, borderType=cv2.BORDER_REFLECT_101)
+    edges = cv2.Canny(gx, gy, 60, 150, L2gradient=False).ravel() > 0
+    runs = np.flatnonzero(np.diff(np.concatenate([[False], edges, [False]]).astype(int)))
+    ref["cannySum"].append({"image": name, "low": 60, "high": 150, "count": int(edges.sum()), "runs": runs.tolist()})
 
 path = ROOT / "tests/unit/reference.json"
 path.write_text(json.dumps(ref, separators=(",", ":")))

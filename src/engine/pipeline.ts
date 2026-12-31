@@ -113,7 +113,7 @@ export interface SweepRow {
   /** Canny pixels that differ, out of those found by either path. */
   edgesDiffer: number;
   edgesTotal: number;
-  /** PSNR from the textbook noise model. Null for a stage fed by the convolution, which has errors the model does not follow. */
+  /** PSNR from the textbook noise model. Null where there are errors it does not follow: after the convolution, or with a gradient size that is only close. */
   predicted: { conv: number; gradient: number | null; fftBlock: number | null; fftHalf: number | null; fftGuard: number | null };
 }
 
@@ -158,7 +158,7 @@ export function sweeper(img: Plane, s: Settings): (bits: number) => SweepRow {
       edgesTotal: both + onlyFloat + onlyFixed,
       predicted: {
         conv: toPsnr(convNoise(img, at, f)),
-        gradient: s.chain ? null : toPsnr(gradientNoise(img, o, e, s.rounding)),
+        gradient: s.chain || o.size !== 'root' ? null : toPsnr(gradientNoise(img, o, e, s.rounding)),
         fftBlock: block.model,
         fftHalf: half.model,
         fftGuard: guard.model,

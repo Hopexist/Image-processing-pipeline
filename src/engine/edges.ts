@@ -1,5 +1,5 @@
 import { convolve } from './convolve.ts';
-import { type FixedConvolution, type FixedPlane, type Rounding, encode, fixedConvolve, isqrt, pixels, toReal } from './fixed.ts';
+import { type FixedConvolution, type FixedPlane, type Rounding, encode, fixedConvolve, isqrt, pixels, shiftRound, toReal } from './fixed.ts';
 import { GRADIENTS, type GradientId, gaussian } from './kernels.ts';
 import { type Border, type Plane, plane } from './plane.ts';
 
@@ -57,6 +57,21 @@ export function canny(gx: Plane, gy: Plane, mag: Plane, low: number, high: numbe
   return out;
 }
 
+/** root: the integer square root of x² + y². sum: |x| + |y|. mix: the larger one plus 3/8 of the smaller. */
+export type GradientSize = 'root' | 'sum' | 'mix';
+
+/** Largest result for |x| and |y| up to 1. */
+const GROWTH: Record<GradientSize, number> = { root: Math.SQRT2, sum: 2, mix: 11 / 8 };
+
+/** Size of the integer vector (x, y) as an unsigned integer. */
+export function vectorSize(x: number, y: number, how: GradientSize, mode: Rounding): number {
+  if (how === 'root') return isqrt(x ** 2 + y ** 2); // always rounds down
+  const a = Math.abs(x);
+  const b = Math.abs(y);
+  // The mix is two shifts and two additions. They are exact, and the last three bits are then rounded off once.
+  return how === 'sum' ? a + b : shiftRound(8 * Math.max(a, b) + 3 * Math.min(a, b), 3, mode);
+}
+
 export interface EdgeOptions {
   gradient: GradientId;
   /** 0 skips the smoothing. */
@@ -65,6 +80,8 @@ export interface EdgeOptions {
   low: number;
   high: number;
   border: Border;
+  /** How fixed point gets the size of the gradient. Floating point always takes the root. */
+  size: GradientSize;
 }
 
 export interface Edges {
@@ -88,7 +105,9 @@ export function floatEdges(img: Plane, o: EdgeOptions): Edges {
   const gy = convolve(smooth, g.y, o.border);
   const mag = plane(img.w, img.h);
   for (let i = 0; i < mag.data.length; i++) mag.data[i] = Math.sqrt(gx.data[i] ** 2 + gy.data[i] ** 2);
-  const verdict = canny(gx, gy, mag, o.low * g.norm, o.high * g.norm, TAN_22_5, 1);
+  // A clean step has two equally steep pixels. Without the last bits of the doubles they really tie, and the rule for ties decides.
+  const tidy = { ...mag, data: mag.data.map((v) => Math.round(v * 2 ** 30) / 2 ** 30) };
+  const verdict = canny(gx, gy, tidy, o.low * g.norm, o.high * g.norm, TAN_22_5, 1);
   return { gx: scaled(gx, 1 / g.norm), gy: scaled(gy, 1 / g.norm), mag: scaled(mag, 1 / g.norm), verdict };
 }
 
@@ -100,7 +119,7 @@ export interface FixedEdges extends Edges {
   saturated: number;
 }
 
-/** Same steps with every stored value in `bits`: smoothed pixels, gradients, integer square root, thresholds. Kernels and tan(22.5°) have `coefBits`. */
+/** Same steps with every stored value in `bits`: smoothed pixels, gradients, their size, thresholds. Kernels and tan(22.5°) have `coefBits`. */
 export function fixedEdges(img: Plane, o: EdgeOptions, bits: number, mode: Rounding, coefBits = bits): FixedEdges {
   const g = GRADIENTS[o.gradient];
   const blur = o.sigma > 0 ? fixedConvolve(pixels(img), gaussian(o.sigma), bits, mode, o.border, coefBits) : null;
@@ -108,8 +127,10 @@ export function fixedEdges(img: Plane, o: EdgeOptions, bits: number, mode: Round
   const stages = { smooth: blur, x: fixedConvolve(smooth, g.x, bits, mode, o.border, coefBits), y: fixedConvolve(smooth, g.y, bits, mode, o.border, coefBits) };
   const x = stages.x.out;
   const y = stages.y.out;
-  const code: FixedPlane = { ...x, data: new Float64Array(x.data.length), signed: false, lo: 0, hi: Math.SQRT2 * x.hi, saturated: 0 };
-  for (let i = 0; i < code.data.length; i++) code.data[i] = isqrt(x.data[i] ** 2 + y.data[i] ** 2);
+  const code: FixedPlane = { ...x, data: new Float64Array(x.data.length), signed: false, lo: 0, hi: GROWTH[o.size] * x.hi, saturated: 0 };
+  // Both parts have a sign bit that the size does not need, so it fits the word. Only |x| + |y| can miss, by one step, if both are at the negative end.
+  const top = 2 ** bits - 1;
+  for (let i = 0; i < code.data.length; i++) code.data[i] = Math.min(top, vectorSize(x.data[i], y.data[i], o.size, mode));
   const tf = coefBits - 1;
   const verdict = canny(x, y, code, encode(o.low * g.norm, x.frac), encode(o.high * g.norm, x.frac), encode(TAN_22_5, tf), 2 ** tf);
   const real = (p: FixedPlane) => scaled(toReal(p), 1 / g.norm);

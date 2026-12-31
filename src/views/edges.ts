@@ -35,6 +35,7 @@ export function edgesView(store: Store): View {
     fields: [
       segmented(store, 'edgeView', 'Show', [['edges', 'Canny edges'], ['gradient', 'Gradient']]),
       segmented(store, 'gradient', 'Gradient kernel', [['sobel', 'Sobel'], ['prewitt', 'Prewitt'], ['scharr', 'Scharr']]),
+      segmented(store, 'size', 'Size of the gradient, in fixed point', [['root', 'Square root'], ['sum', '|x| + |y|'], ['mix', 'max + ⅜ min']]),
       slider(store, { key: 'smooth', label: 'Smooth first, σ', min: 0, max: 3, step: 0.1, unit: 'px' }),
       slider(store, { key: 'high', label: 'Start an edge above', min: 0, max: 60, step: 0.5, then: (v) => (store.state.low > v ? { low: v } : {}) }),
       slider(store, { key: 'low', label: 'Follow it down to', min: 0, max: 60, step: 0.5, then: (v) => (store.state.high < v ? { high: v } : {}) }),
@@ -46,6 +47,7 @@ export function edgesView(store: Store): View {
       'The gradient says how fast brightness changes at each pixel, and in which direction. Thresholds and gradients here are in grey levels per pixel.',
       'Canny keeps a pixel when it is the steepest one across the edge. An edge must start above the high threshold, and is then followed as long as it stays above the low one.',
       'These are yes-or-no decisions, so a rounding error either changes nothing or flips a whole pixel. That is why a few edge pixels still move at word lengths where the gradient itself looks perfect.',
+      'A square root is costly in hardware. |x| + |y| needs none, but makes a diagonal gradient up to 41% too large, so the thresholds pass more pixels there. The larger part plus ⅜ of the smaller one takes two shifts and two additions, and is never more than 6.8% too large or 2.8% too small. More bits do not remove either error.',
     ],
     compute(i, settings) {
       img = i;

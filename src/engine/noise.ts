@@ -37,7 +37,7 @@ export function separableNoise(input: Plane, { row, col }: Factors, first: Fixed
     + (a.offset * kernelSum(col) + b.offset) ** 2; // the column scatters the first errors, but passes on their offset whole
 }
 
-/** For the size of the gradient. An error across the gradient hardly changes its size, so only the part along it counts. */
+/** For the size of the gradient, taken with the square root. An error across the gradient hardly changes its size, so only the part along it counts. */
 export function gradientNoise(input: Plane, o: EdgeOptions, e: FixedEdges, mode: Rounding): number {
   const g = GRADIENTS[o.gradient];
   let sum = 0;
