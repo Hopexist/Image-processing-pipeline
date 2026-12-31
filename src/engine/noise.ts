@@ -2,8 +2,8 @@ import { convolve } from './convolve.ts';
 import type { EdgeOptions, FixedEdges } from './edges.ts';
 import type { Spectrum } from './fft.ts';
 import { type FixedConvolution, type FixedSpectrum, type Rounding, twiddleFrac } from './fixed.ts';
-import { GRADIENTS, type Kernel, gaussian } from './kernels.ts';
-import type { Plane } from './plane.ts';
+import { type Factors, GRADIENTS, type Kernel, gaussian, kernelSum } from './kernels.ts';
+import type { Border, Plane } from './plane.ts';
 
 /*
  * The textbook model of rounding noise. Each rounding that really happens adds an error spread evenly over one step,
@@ -18,10 +18,24 @@ const meanSquare = (data: Float64Array) => data.reduce((a, v) => a + v * v, 0) /
 const coefficientError = (kernel: Kernel, { coef }: FixedConvolution) =>
   kernel.c.filter((v) => !Number.isInteger(v * 2 ** coef.rounded)).length * spread(2 ** -coef.rounded, 'nearest');
 
-const outputRounding = (c: FixedConvolution, mode: Rounding) => (c.sumFrac > c.out.frac ? spread(2 ** -c.out.frac, mode) : 0);
+/** Rounding of the result: how much it scatters, and the constant offset that truncation adds. */
+function outputRounding(c: FixedConvolution, mode: Rounding) {
+  const step = c.sumFrac > c.out.frac ? 2 ** -c.out.frac : 0;
+  return { scatter: spread(step, 'nearest'), offset: mode === 'truncate' ? -step / 2 : 0 };
+}
+const power = (r: { scatter: number; offset: number }) => r.scatter + r.offset ** 2;
 
 export const convolutionNoise = (input: Plane, kernel: Kernel, c: FixedConvolution, mode: Rounding) =>
-  coefficientError(kernel, c) * meanSquare(input.data) + outputRounding(c, mode);
+  coefficientError(kernel, c) * meanSquare(input.data) + power(outputRounding(c, mode));
+
+/** A row pass and then a column pass, with a rounding after each. */
+export function separableNoise(input: Plane, { row, col }: Factors, first: FixedConvolution, second: FixedConvolution, border: Border, mode: Rounding): number {
+  const [a, b] = [outputRounding(first, mode), outputRounding(second, mode)];
+  return coefficientError(row, first) * meanSquare(convolve(input, col, border).data)
+    + coefficientError(col, second) * meanSquare(convolve(input, row, border).data)
+    + a.scatter * col.c.reduce((t, v) => t + v * v, 0) + b.scatter
+    + (a.offset * kernelSum(col) + b.offset) ** 2; // the column scatters the first errors, but passes on their offset whole
+}
 
 /** For the size of the gradient. An error across the gradient hardly changes its size, so only the part along it counts. */
 export function gradientNoise(input: Plane, o: EdgeOptions, e: FixedEdges, mode: Rounding): number {
@@ -29,11 +43,11 @@ export function gradientNoise(input: Plane, o: EdgeOptions, e: FixedEdges, mode:
   let sum = 0;
   for (const [kernel, stage] of [[g.x, e.stages.x], [g.y, e.stages.y]] as const) {
     if (e.stages.smooth) {
-      // Wrong coefficients blur the gradient of the image a little differently. Rounded pixels go through the derivative.
+      // Wrong coefficients blur the gradient of the image a little differently. Rounded pixels go through the derivative, which cancels an offset.
       sum += coefficientError(gaussian(o.sigma), e.stages.smooth) * meanSquare(convolve(input, kernel, o.border).data);
-      sum += outputRounding(e.stages.smooth, mode) * kernel.c.reduce((a, v) => a + v * v, 0);
+      sum += outputRounding(e.stages.smooth, mode).scatter * kernel.c.reduce((a, v) => a + v * v, 0);
     }
-    sum += outputRounding(stage, mode);
+    sum += power(outputRounding(stage, mode));
   }
   return (sum / 2 + spread(2 ** -e.code.frac, 'truncate')) / g.norm ** 2; // the integer square root always rounds down
 }

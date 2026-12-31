@@ -291,6 +291,84 @@ for name, k in kernels.items():
         got = simulate_conv(tall, k, 0.0 if exact else 2.0**-frac, 2.0**-out_frac if frac > out_frac and not exact else 0.0, 20000)
         ref["noise"]["conv"].append({"kernel": name, "size": k.shape[0], "c": flat(k), "bits": bits, "coef": coef_bits, "mse": got})
 
+# A kernel split into a row and a column, with a rounded result in between.
+rng = np.random.default_rng(2029)
+
+
+def split(kernel):
+    """Row through the first largest entry, then the column that is left, scaled so that its sizes add up to 1."""
+    y, x = np.unravel_index(np.abs(kernel).argmax(), kernel.shape)
+    col = kernel[:, x] / kernel[y, x]
+    total = sum(abs(v) for v in col.tolist())
+    return [v * total for v in kernel[y].tolist()], [v / total for v in col.tolist()]
+
+
+def fixed_line(codes, in_frac, lo, hi, taps, axis, bits, coef_bits, mode, border):
+    """One 1-D pass over integers whose real values lie in [lo, hi]. Returns codes, fraction bits and the new bounds."""
+    limit, frac = 2 ** (coef_bits - 1), 26
+    while any(not -limit <= encode(v, frac) < limit for v in taps):
+        frac -= 1
+    c = [encode(v, frac) for v in taps]
+    while frac > 0 and any(c) and all(v % 2 == 0 for v in c):
+        c, frac = [v // 2 for v in c], frac - 1
+    lo, hi = min(lo, 0), max(hi, 0)
+    new_lo, new_hi = sum(v * (lo if v > 0 else hi) for v in taps), sum(v * (hi if v > 0 else lo) for v in taps)
+    integer = max(0, math.ceil(math.log2(max(new_hi, -new_lo) + 1e-9)))
+    out_frac = min(frac + in_frac, bits - 1 - integer)
+    total = ndimage.convolve1d(codes, np.array(c, np.int64), axis=axis, mode=MODES[border], cval=0)
+    out = [clip(rnd(Fraction(int(t)) / pow2(frac + in_frac - out_frac), mode), bits) for t in total.ravel()]
+    return np.array(out, np.int64).reshape(codes.shape), out_frac, new_lo, new_hi
+
+
+bell = np.exp(-(np.arange(-3, 4) ** 2) / 2)
+separable = {
+    "gauss7": np.outer(bell, bell) / np.outer(bell, bell).sum(),
+    "sobelx": kernels["sobelx"],
+    "box3": kernels["box3"],
+    "random5": np.outer(rng.normal(size=5), rng.normal(size=5)),
+}
+ref["split"] = []
+for name, k in separable.items():
+    row, col = split(k)
+    exact = ndimage.convolve1d(ndimage.convolve1d(img.astype(float), row, axis=1, mode="mirror"), col, axis=0, mode="mirror")
+    entry = {"kernel": name, "size": k.shape[0], "c": flat(k), "row": row, "col": col, "float": flat(exact), "cases": []}
+    for bits, coef_bits in ((6, 6), (8, 8), (12, 12), (16, 16), (24, 24), (16, 9)):
+        for mode, border in (("nearest", "mirror"), ("truncate", "zero"), ("even", "wrap")):
+            first = fixed_line(img.astype(np.int64), 0, 0, 255, row, 1, bits, coef_bits, mode, border)
+            out, frac, *_ = fixed_line(first[0], *first[1:], col, 0, bits, coef_bits, mode, border)
+            entry["cases"].append({"bits": bits, "coef": coef_bits, "mode": mode, "border": border, "firstFrac": first[1], "first": flat(first[0]), "frac": frac, "out": flat(out)})
+    ref["split"].append(entry)
+
+
+def simulate_split(field, row, col, steps, trials, truncate=False):
+    """Random errors in both sets of coefficients and after both passes. `steps`: row, first result, column, second result."""
+    n = len(row)
+    shifted = lambda f, axis: np.array([ndimage.convolve1d(f, np.eye(n)[i], axis=axis, mode="mirror") for i in range(n)])  # noqa: E731
+    jitter = lambda size, shape: size * (rng.random(shape) - 0.5)  # noqa: E731
+    exact = ndimage.convolve1d(ndimage.convolve1d(field, row, axis=1, mode="mirror"), col, axis=0, mode="mirror")
+    across, total = shifted(field, 1), 0.0
+    for _ in range(trials):
+        first = np.tensordot(row + jitter(steps[0], n), across, 1) + jitter(steps[1], field.shape) - truncate * steps[1] / 2
+        second = np.tensordot(col + jitter(steps[2], n), shifted(first, 0), 1) + jitter(steps[3], field.shape) - truncate * steps[3] / 2
+        total += np.mean((second - exact) ** 2)
+    return float(total / trials)
+
+
+def coef_step(taps, bits):
+    frac = 26
+    while any(not -(2 ** (bits - 1)) <= encode(v, frac) < 2 ** (bits - 1) for v in taps):
+        frac -= 1
+    return 2.0**-frac
+
+
+ref["splitNoise"] = []
+row, col = split(separable["random5"])
+for bits, coef_bits, mode in ((12, 24, "nearest"), (24, 10, "nearest"), (12, 11, "nearest"), (12, 24, "truncate")):
+    first = fixed_line(tall.astype(np.int64), 0, 0, 255, row, 1, bits, coef_bits, "nearest", "mirror")
+    second = fixed_line(*first, col, 0, bits, coef_bits, "nearest", "mirror")
+    steps = [coef_step(row, coef_bits), 2.0 ** -first[1], coef_step(col, coef_bits), 2.0 ** -second[1]]
+    ref["splitNoise"].append({"bits": bits, "coef": coef_bits, "mode": mode, "mse": simulate_split(tall, np.array(row), np.array(col), steps, 6000, mode == "truncate")})
+
 path = ROOT / "tests/unit/reference.json"
 path.write_text(json.dumps(ref, separators=(",", ":")))
 print(path, path.stat().st_size)

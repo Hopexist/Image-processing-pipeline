@@ -47,6 +47,23 @@ test('editing one coefficient keeps the exact value of the others', async ({ pag
   await expect(page.getByRole('textbox', { name: 'Row 1, column 1' })).toHaveAttribute('aria-invalid', 'true');
 });
 
+test('a kernel is split into two passes only when that is possible', async ({ page }) => {
+  await page.goto('/#bits=9');
+  const split = page.getByRole('checkbox', { name: 'Split into a row and a column' });
+  await split.check();
+  await expect(page.getByText('14 multiplications per pixel instead of 49')).toBeVisible();
+  await expect(page.locator('.cells-grid')).toHaveCount(4);
+  // The longest codes stay inside their cells, and the page does not grow with them.
+  await word(page).press('End');
+  await expect(verdict(page)).toContainText('At 24 bits');
+  await expect(page.locator('.steps')).toContainText(/Coefficients add up to1, off by/);
+  expect(await page.locator('.cells-grid span').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth).length)).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await page.getByLabel('Kernel', { exact: true }).selectOption('motion');
+  await expect(split).toBeDisabled();
+  await expect(page.locator('.cells-grid')).toHaveCount(2);
+});
+
 test('Canny thresholds never cross', async ({ page }) => {
   await page.goto('/#tab=edges&low=3&high=8');
   await page.getByLabel('Follow it down to').fill('20');

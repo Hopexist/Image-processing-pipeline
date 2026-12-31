@@ -5,10 +5,10 @@ import { TAN_22_5, canny, fixedEdges, floatEdges, sector } from '../../src/engin
 import { convolveFft, fft2, ifft2, radialFilter } from '../../src/engine/fft.ts';
 import { type FixedPlane, encodeKernel, fixedConvolve, fixedTransform, isqrt, pixels, pixelsToWords, shiftRound, spectrumScale, toReal } from '../../src/engine/fixed.ts';
 import { testChart, zonePlate } from '../../src/engine/images.ts';
-import { FIXED_KERNELS, GRADIENTS, gaussian } from '../../src/engine/kernels.ts';
+import { FIXED_KERNELS, GRADIENTS, factorise, gaussian, multiplications } from '../../src/engine/kernels.ts';
 import { compare } from '../../src/engine/metrics.ts';
-import { convolutionNoise, fourierNoise, gradientNoise } from '../../src/engine/noise.ts';
-import { runFourier } from '../../src/engine/pipeline.ts';
+import { convolutionNoise, fourierNoise, gradientNoise, separableNoise } from '../../src/engine/noise.ts';
+import { runConvolution, runFourier, sweeper } from '../../src/engine/pipeline.ts';
 import { type Border, type Plane, borderIndex, plane } from '../../src/engine/plane.ts';
 import { DEFAULTS, settings } from '../../src/state.ts';
 import ref from './reference.json';
@@ -263,5 +263,49 @@ describe('noise model', () => {
     const e = fixedEdges(p, o, 8, 'nearest');
     // By hand: 11 bits hold a Sobel sum, so 8 bits leave a step of 8. Two roundings of 8²/12, averaged, and one of 8²/3.
     expect(gradientNoise(p, o, e, 'nearest')).toBeCloseTo((64 / 12 + 64 / 3) / 64, 12);
+  });
+});
+
+describe('a kernel split into a row and a column', () => {
+  const split = (c: { bits: number; coef: number; mode: string; border: string }) =>
+    ({ ...settings({ ...DEFAULTS, bits: c.bits, coef: c.coef, rounding: c.mode as 'even', border: c.border as Border, split: 1 }) });
+
+  it.each(ref.split)('is bit-exact in both passes, and matches scipy in floating point: $kernel', (k) => {
+    const f = factorise(k)!;
+    const middle = (k.size - 1) / 2;
+    expect(worst(f.row.c.slice(middle * k.size, (middle + 1) * k.size), k.row)).toBeLessThan(1e-14);
+    expect(worst(f.col.c.filter((_, i) => i % k.size === middle), k.col)).toBeLessThan(1e-14);
+    expect(worst(convolve(image, k, 'mirror').data, k.float)).toBeLessThan(1e-10);
+    for (const c of k.cases) {
+      const { fixed } = runConvolution(image, { ...split(c), kernel: k });
+      expect([fixed.first!.out.frac, fixed.out.frac]).toEqual([c.firstFrac, c.frac]);
+      expect(worst(fixed.first!.out.data, c.first) + worst(fixed.out.data, c.out)).toBe(0);
+    }
+  });
+
+  it.each(ref.splitNoise)('has the noise a simulation finds: $bits-bit data, $coef-bit coefficients, $mode', (c) => {
+    const p = plane(ref.noise.w, ref.noise.h, Float64Array.from(ref.noise.data));
+    const kernel = ref.split.find((k) => k.kernel === 'random5')!;
+    const { fixed } = runConvolution(p, { ...split({ ...c, border: 'mirror' }), kernel });
+    expect(separableNoise(p, fixed.factors!, fixed.first!, fixed, 'mirror', c.mode as 'even') / c.mse).toBeCloseTo(1, 1);
+  });
+
+  it('knows which kernels can be split, and counts the multiplications', () => {
+    const can = Object.entries(FIXED_KERNELS).filter(([, v]) => factorise(v)).map(([name]) => name);
+    expect(can.sort()).toEqual(['box', 'identity', 'sobelx', 'sobely']);
+    expect(factorise({ size: 3, c: Array(9).fill(0) })).toBeNull();
+    const f = factorise(gaussian(1, 7))!;
+    expect([multiplications(gaussian(1, 7)), multiplications(f.row) + multiplications(f.col)]).toEqual([49, 14]);
+  });
+
+  it('runs in one pass when it cannot be split', () => {
+    const s = settings({ ...DEFAULTS, kernel: 'sharpen' });
+    expect(runConvolution(image, { ...s, split: true }).fixed.out).toEqual(runConvolution(image, s).fixed.out);
+  });
+
+  it('is what the sweep measures', () => {
+    const p = photo('camera');
+    const s = settings({ ...DEFAULTS, split: 1, bits: 9 });
+    expect(sweeper(p, s)(9).conv).toBe(runConvolution(p, s).error.psnr);
   });
 });

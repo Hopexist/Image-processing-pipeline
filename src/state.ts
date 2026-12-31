@@ -20,6 +20,8 @@ export interface State {
   sigma: number;
   /** Coefficients of the custom kernel, separated by spaces. */
   custom: string;
+  /** Run the kernel as a row and then a column. */
+  split: number;
   gradient: GradientId;
   smooth: number;
   low: number;
@@ -47,7 +49,7 @@ export interface State {
 
 export const DEFAULTS: State = {
   tab: 'conv', image: 'camera', bits: 10, coef: 0, rounding: 'nearest', border: 'mirror',
-  kernel: 'gauss', sigma: 1, custom: '0 -1 0 -1 5 -1 0 -1 0',
+  kernel: 'gauss', sigma: 1, custom: '0 -1 0 -1 5 -1 0 -1 0', split: 0,
   gradient: 'sobel', smooth: 1.4, low: 3, high: 8, edgeView: 'edges',
   filter: 'low', shape: 'gauss', cutoff: 0.12, width: 0.08, scaling: 'half', centre: 'none',
   chain: 0, map: 'conv', model: 0, x: 75, y: 54, u: 140, v: 120,
@@ -60,6 +62,7 @@ const CHOICES: { [K in keyof State]?: readonly State[K][] } = {
   rounding: ['nearest', 'truncate', 'even'],
   border: ['mirror', 'replicate', 'wrap', 'zero'],
   kernel: ['gauss', 'box', 'motion', 'sharpen', 'emboss', 'laplacian', 'sobelx', 'sobely', 'identity', 'custom'],
+  split: [0, 1],
   gradient: ['sobel', 'prewitt', 'scharr'],
   edgeView: ['edges', 'gradient'],
   filter: ['none', 'low', 'high', 'band'],
@@ -117,7 +120,7 @@ export const kernelOf = (s: State): Kernel =>
   s.kernel === 'gauss' ? gaussian(s.sigma, 7) : s.kernel === 'custom' ? parseCustom(s.custom) ?? FIXED_KERNELS.identity : FIXED_KERNELS[s.kernel];
 
 export const settings = (s: State): Settings => ({
-  bits: s.bits, coefBits: s.coef || null, rounding: s.rounding, border: s.border, kernel: kernelOf(s),
+  bits: s.bits, coefBits: s.coef || null, rounding: s.rounding, border: s.border, kernel: kernelOf(s), split: s.split === 1,
   edges: { gradient: s.gradient, sigma: s.smooth, low: s.low, high: s.high },
   filter: { kind: s.filter, shape: s.shape, cutoff: s.cutoff, width: s.width },
   scaling: s.scaling, centre: s.centre, chain: s.chain === 1,

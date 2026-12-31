@@ -139,10 +139,13 @@ figcaption .bar ~ .what { flex-basis: 100%; }
 .steps { flex: 1 1 0; min-width: 300px; }
 .wide-detail .scroll { flex: 1 1 560px; min-width: 0; }
 .grids { display: flex; flex-wrap: wrap; align-items: start; gap: 12px; }
+.passes, .grids { min-width: 0; max-width: 100%; }
+.passes { display: grid; gap: 16px; }
 .times { font-size: 1.5rem; align-self: center; }
-.cells-grid { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); width: calc(var(--n) * 32px); }
-.codes.cells-grid { width: calc(var(--n) * 38px); gap: 1px; }
-.cells-grid span { display: grid; place-items: center; height: 28px; font-size: 0.75rem; }
+.grid-box { min-width: 0; max-width: 100%; overflow-x: auto; }
+.cells-grid { display: grid; grid-template-columns: repeat(var(--n), var(--cell, 32px)); width: max-content; font-size: 0.75rem; }
+.codes.cells-grid { grid-template-columns: repeat(var(--n), var(--cell, 38px)); gap: 1px; }
+.cells-grid span { display: grid; place-items: center; height: 28px; }
 .codes span { background: var(--field); }
 .steps { display: grid; grid-template-columns: auto 1fr; gap: 5px 18px; align-content: start; }
 .steps dt { color: var(--muted); }
@@ -255,6 +258,7 @@ input[type='range']::-moz-range-thumb { width: 18px; height: 18px; border-radius
 .segmented input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: -4px; }
 .segmented input:checked:focus-visible + span { outline-color: var(--on-ink); }
 .toggle { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.toggle:has(:disabled) { color: var(--muted); cursor: default; }
 input[type='checkbox'] { width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }
 .row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
 .row select { width: auto; }
@@ -310,7 +314,6 @@ input[type='checkbox'] { width: 18px; height: 18px; margin: 0; accent-color: var
   .wide-detail > div { max-width: 100%; }
   .scroll thead th { min-width: 96px; }
   .scroll thead th:first-child { min-width: 0; }
-  .cells-grid, .codes.cells-grid { width: 100%; min-width: calc(var(--n) * 30px); }
   .limits table { width: 100%; table-layout: fixed; }
   .limits tbody td { width: auto; font-size: 0.75rem; }
   .stages { grid-template-columns: repeat(16, minmax(0, 1fr)); width: calc(100vw - 60px); }

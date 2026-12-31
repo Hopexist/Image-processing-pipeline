@@ -1,9 +1,10 @@
 import { runConvolution } from '../engine/pipeline.ts';
-import { isSigned, kernelSum } from '../engine/kernels.ts';
+import type { FixedConvolution } from '../engine/fixed.ts';
+import { factorise, isSigned, kernelSum, multiplications } from '../engine/kernels.ts';
 import { type Border, type Plane, borderIndex } from '../engine/plane.ts';
 import { type Store, kernelOf } from '../state.ts';
 import { fmt, h } from '../ui/dom.ts';
-import { type Field, coefField, segmented, select, slider } from '../ui/fields.ts';
+import { type Field, coefField, segmented, select, slider, toggle } from '../ui/fields.ts';
 import { Frame, errorPaint, paint } from '../ui/frame.ts';
 import { type View, errorCaption, quality, wipeCaption } from './view.ts';
 
@@ -56,6 +57,22 @@ function kernelEditor(store: Store): Field {
   };
 }
 
+/** The switch for two passes, with what it saves, or why it does nothing. */
+function splitField(store: Store): Field {
+  const box = toggle(store, 'split', 'Split into a row and a column');
+  const note = h('p', { class: 'note' });
+  return {
+    el: h('div', { class: 'field' }, box.el, note),
+    sync(s) {
+      box.sync(s);
+      const whole = kernelOf(s);
+      const parts = factorise(whole);
+      box.el.querySelector('input')!.disabled = !parts;
+      note.textContent = parts ? `${multiplications(parts.row) + multiplications(parts.col)} multiplications per pixel instead of ${multiplications(whole)}.` : 'This kernel is not a column times a row.';
+    },
+  };
+}
+
 export function convView(store: Store): View {
   const pick = (x: number, y: number) => store.set({ x, y });
   const input = new Frame({ label: 'Input image', onpick: pick });
@@ -74,6 +91,7 @@ export function convView(store: Store): View {
       select(store, 'kernel', 'Kernel', [['gauss', 'Gaussian blur'], ['box', 'Box blur'], ['motion', 'Motion blur'], ['sharpen', 'Sharpen'], ['emboss', 'Emboss'], ['laplacian', 'Laplacian'], ['sobelx', 'Sobel, across x'], ['sobely', 'Sobel, across y'], ['identity', 'Identity'], ['custom', 'Custom']]),
       { el: sigma.el, sync: (s) => { sigma.el.hidden = s.kernel !== 'gauss'; sigma.sync(s); } },
       kernelEditor(store),
+      splitField(store),
       select(store, 'border', 'Beyond the image edge', [['mirror', 'Mirror the image'], ['replicate', 'Repeat the edge pixel'], ['wrap', 'Wrap around'], ['zero', 'Black']]),
       coefField(store),
       segmented(store, 'rounding', 'Rounding', [['nearest', 'Nearest'], ['even', 'Half to even'], ['truncate', 'Truncate']]),
@@ -82,6 +100,7 @@ export function convView(store: Store): View {
       'Convolution flips the kernel, lays it over each pixel, multiplies the overlapping numbers and adds them up.',
       'In fixed point, each coefficient is first rounded to an integer of the chosen word length. The products add up exactly in a wider accumulator, and one shift brings the sum back to the word. Those two roundings, of the coefficients and of the result, are the only errors.',
       'Kernels made of whole numbers, such as Sobel, survive exactly once the word is long enough. A Gaussian never does, because its coefficients have no exact binary form.',
+      'Some kernels are a column times a row, and can run as two short passes. That saves most of the multiplications, but the result of the first pass is rounded too. For the default Gaussian the price is small: between 1 and 2 dB on average over all word lengths on four of the five images, and on some lengths two passes even come out ahead.',
     ],
     compute(i, settings) {
       img = i;
@@ -106,30 +125,47 @@ export function convView(store: Store): View {
       const at = y * img.w + x;
       const n = kernel.size;
       const half = (n - 1) / 2;
-      const window: HTMLElement[] = [];
-      const codes: HTMLElement[] = [];
-      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-        const sx = borderIndex(x + i - half, img.w, border);
-        const sy = borderIndex(y + j - half, img.h, border);
-        const v = sx < 0 || sy < 0 ? 0 : img.data[sy * img.w + sx];
-        window.push(h('span', { style: `background:rgb(${v} ${v} ${v});color:${v > 118 ? '#000' : '#fff'}` }, String(v)));
-        codes.push(h('span', {}, fmt(fixed.coef.c[n * n - 1 - (j * n + i)], 7)));
-      }
+      const grey = (v: number) => h('span', { style: `background:rgb(${v} ${v} ${v});color:${v > 118 ? '#000' : '#fff'}` }, String(v));
+      const plain = (v: number) => h('span', {}, String(v).replace('-', '−'));
+      /** What a tap reads, `i` across and `j` down from the pixel. */
+      const reads = (p: Plane, i: number, j: number) => {
+        const sx = borderIndex(x + i, p.w, border);
+        const sy = borderIndex(y + j, p.h, border);
+        return sx < 0 || sy < 0 ? 0 : p.data[sy * p.w + sx];
+      };
+      const all = Array.from({ length: n * n }, (_, i) => [(i % n) - half, Math.floor(i / n) - half]);
+      const line = Array.from({ length: n }, (_, i) => i - half);
+      /** The coefficient that meets the pixel at (i, j): the kernel is flipped. */
+      const meets = (c: number[], i: number, j: number) => c[(half - j) * n + half - i];
+      /** Cells as wide as their longest number. They scroll where that is too wide, and then take focus for the arrow keys. */
+      const box = (title: string, cls: string, cells: HTMLElement[]) => {
+        const digits = Math.max(...cells.map((c) => c.textContent!.length));
+        const wide = digits > 4;
+        return h('div', wide ? { class: 'grid-box', role: 'group', tabindex: 0, 'aria-label': title } : { class: 'grid-box' }, h('h2', {}, title),
+          h('div', { class: `cells-grid${cls}`, style: wide ? `--cell:${digits + 1}ch` : undefined }, ...cells));
+      };
+      const grids = (left: string, values: HTMLElement[], right: string, codes: number[]) => h('div', { class: 'grids', style: `--n:${n}` },
+        box(left, '', values),
+        h('span', { class: 'times', 'aria-hidden': 'true' }, '×'),
+        box(right, ' codes', codes.map(plain)));
+      const { first } = fixed;
       const shift = fixed.sumFrac - fixed.out.frac;
       const code = fixed.out.data[at];
       const sum = kernelSum(kernel);
-      const got = fixed.coef.c.reduce((a, b) => a + b, 0) * 2 ** -fixed.coef.frac;
+      const total = ({ coef }: FixedConvolution) => coef.c.reduce((a, b) => a + b, 0) * 2 ** -coef.frac;
+      const got = total(fixed) * (first ? total(first) : 1);
       detail.replaceChildren(
-        h('div', { class: 'grids', style: `--n:${n}` },
-          h('div', {}, h('h2', {}, 'Pixels under the kernel'), h('div', { class: 'cells-grid' }, ...window)),
-          h('span', { class: 'times', 'aria-hidden': 'true' }, '×'),
-          h('div', {}, h('h2', {}, 'Kernel, flipped, as integers'), h('div', { class: 'cells-grid codes' }, ...codes))),
+        first ? h('div', { class: 'passes' },
+          grids('Row of pixels', line.map((i) => grey(reads(img, i, 0))), 'Row of the kernel, flipped, as integers', line.map((i) => meets(first.coef.c, i, 0))),
+          grids('Column of first results', line.map((j) => plain(reads(first.out, 0, j))), 'Column of the kernel, flipped, as integers', line.map((j) => meets(fixed.coef.c, 0, j))))
+          : grids('Pixels under the kernel', all.map(([i, j]) => grey(reads(img, i, j))), 'Kernel, flipped, as integers', all.map(([i, j]) => meets(fixed.coef.c, i, j))),
         h('dl', { class: 'steps' },
-          h('dt', {}, 'Exact sum of products'), h('dd', {}, `${fixed.sum.data[at]}`, h('small', {}, ` needs a ${fixed.accumulatorBits}-bit accumulator`)),
+          ...(first ? [h('dt', {}, 'First pass, rounded'), h('dd', {}, String(first.out.data[at]), h('small', {}, ` in steps of ${fmt(2 ** -first.out.frac)}`))] : []),
+          h('dt', {}, first ? 'Exact sum of the second pass' : 'Exact sum of products'), h('dd', {}, `${fixed.sum.data[at]}`, h('small', {}, ` needs a ${fixed.accumulatorBits}-bit accumulator`)),
           h('dt', {}, shift > 0 ? `Shift right ${shift} ${shift === 1 ? 'bit' : 'bits'} and round` : 'No shift needed'), h('dd', {}, `${code}`, h('small', {}, ` in steps of ${fmt(2 ** -fixed.out.frac)}`)),
           h('dt', { class: 'is-fixed' }, 'Fixed point'), h('dd', {}, fmt(r.real.data[at], 7)),
           h('dt', { class: 'is-float' }, 'Floating point'), h('dd', {}, fmt(r.float.data[at], 7)),
-          h('dt', {}, 'Coefficients add up to'), h('dd', {}, fmt(got, 5), h('small', {}, Math.abs(got - sum) < 1e-9 ? ' as designed' : ` instead of ${fmt(sum, 5)}`))));
+          h('dt', {}, 'Coefficients add up to'), h('dd', {}, fmt(got, 5), h('small', {}, Math.abs(got - sum) < 1e-9 ? ' as designed' : fmt(got, 5) === fmt(sum, 5) ? `, off by ${fmt(got - sum)}` : ` instead of ${fmt(sum, 5)}`))));
       return { name: `Output at (${x}, ${y})`, code, frac: fixed.out.frac, signed: true };
     },
     verdict: (s) => `At ${s.bits} bits the output is ${quality(r.error, 'grey levels')}.${r.fixed.out.saturated ? ` ${r.fixed.out.saturated} pixels hit the end of the word and were clipped.` : ''}`,

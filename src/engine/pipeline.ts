@@ -1,10 +1,10 @@
 import { convolve } from './convolve.ts';
 import { type EdgeOptions, fixedEdges, floatEdges } from './edges.ts';
 import { type FilterKind, type FilterShape, type Spectrum, fft2, ifft2, radialFilter } from './fft.ts';
-import { type FixedSpectrum, MAX_BITS, MIN_BITS, type Centre, type Rounding, type Scaling, addConstant, applyGain, centreValue, fixedConvolve, fixedTransform, isAdaptive, extraBits, pixels, pixelsToWords, spectrumScale, toReal, worstOutput } from './fixed.ts';
-import type { Kernel } from './kernels.ts';
+import { type FixedConvolution, type FixedPlane, type FixedSpectrum, MAX_BITS, MIN_BITS, type Centre, type Rounding, type Scaling, addConstant, applyGain, centreValue, fixedConvolve, fixedTransform, isAdaptive, extraBits, pixels, pixelsToWords, spectrumScale, toReal, worstOutput } from './fixed.ts';
+import { type Factors, type Kernel, factorise } from './kernels.ts';
 import { compare, compareEdges, toPsnr } from './metrics.ts';
-import { convolutionNoise, fourierNoise, gradientNoise } from './noise.ts';
+import { convolutionNoise, fourierNoise, gradientNoise, separableNoise } from './noise.ts';
 import { type Border, type Plane, plane, toBytes } from './plane.ts';
 
 export interface Settings {
@@ -14,6 +14,8 @@ export interface Settings {
   rounding: Rounding;
   border: Border;
   kernel: Kernel;
+  /** Run the kernel as a row and then a column, if it can be split that way. */
+  split: boolean;
   edges: Omit<EdgeOptions, 'border'>;
   filter: { kind: FilterKind; shape: FilterShape; cutoff: number; width: number };
   scaling: Scaling;
@@ -22,7 +24,26 @@ export interface Settings {
   chain: boolean;
 }
 
-const fixedConv = (img: Plane, s: Settings) => fixedConvolve(pixels(img), s.kernel, s.bits, s.rounding, s.border, s.coefBits ?? s.bits);
+export interface ConvolutionRun extends FixedConvolution {
+  /** The pass along the rows, when the kernel is split. The rest of the fields then describe the pass down the columns. */
+  first: FixedConvolution | null;
+  /** The two kernels, when it is split. */
+  factors: Factors | null;
+}
+
+function fixedConv(img: Plane, s: Settings): ConvolutionRun {
+  const factors = s.split ? factorise(s.kernel) : null;
+  const pass = (input: FixedPlane, kernel: Kernel) => fixedConvolve(input, kernel, s.bits, s.rounding, s.border, s.coefBits ?? s.bits);
+  if (!factors) return { ...pass(pixels(img), s.kernel), first: null, factors };
+  const first = pass(pixels(img), factors.row);
+  const second = pass(first.out, factors.col);
+  second.out.saturated += first.out.saturated;
+  return { ...second, first, factors };
+}
+
+/** Error the noise model expects from a run of `fixedConv`. */
+const convNoise = (img: Plane, s: Settings, { first, factors, ...last }: ConvolutionRun) => (first && factors
+  ? separableNoise(img, factors, first, last, s.border, s.rounding) : convolutionNoise(img, s.kernel, last, s.rounding));
 
 export function runConvolution(img: Plane, s: Settings) {
   const float = convolve(img, s.kernel, s.border);
@@ -136,7 +157,7 @@ export function sweeper(img: Plane, s: Settings): (bits: number) => SweepRow {
       edgesDiffer: onlyFloat + onlyFixed,
       edgesTotal: both + onlyFloat + onlyFixed,
       predicted: {
-        conv: toPsnr(convolutionNoise(img, s.kernel, f, s.rounding)),
+        conv: toPsnr(convNoise(img, at, f)),
         gradient: s.chain ? null : toPsnr(gradientNoise(img, o, e, s.rounding)),
         fftBlock: block.model,
         fftHalf: half.model,

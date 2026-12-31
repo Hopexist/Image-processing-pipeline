@@ -15,6 +15,7 @@ Show what a word length costs. The same three operations run in floating point a
 7. **Block scaling with guard bits.** Each stage is kept exact, then shifted by the least that clips nothing.
 8. **Separate word lengths** for the data and for coefficients, twiddles and gains, with a map of which one sets the limit.
 9. **Predicted noise.** The textbook model beside every measured line on the Precision chart.
+10. **Separable convolution.** A row pass, a rounded result, and a column pass.
 
 ## Decisions
 
@@ -23,6 +24,8 @@ Show what a word length costs. The same three operations run in floating point a
 | TypeScript engine, Python only as a reference | One engine serves the site, the measurements and the tests. The reference stays independent because it shares no code. |
 | Coefficients, twiddles and filter gains share one length, which follows the data by default | One control keeps the comparison readable. The second length is there when you want to know which one matters. |
 | The noise model stays the textbook one, and is not tuned to fit | Where it misses is the interesting part. It takes the shifts from the run, counts only roundings that lose something, and leaves the average out of the twiddle errors, because it only meets the twiddle 1. |
+| In two passes, the row keeps the gain and the sizes in the column add up to 1 | The first result then uses its whole word, and the second pass cannot outgrow it. |
+| Splitting applies to the Convolution tool, not to the blur before Canny | One switch, one place to see what it does. The convolved image can still feed the other tools. |
 | The map measures every second length | 100 pairs take a few seconds. All 361 would take four times as long and show the same line. |
 | Integers held in doubles | Exact below 2^53, and faster than BigInt. This is what limits words to 24 bits. |
 | Exact accumulator, one rounding | This is how DSP blocks work. The app shows the width the accumulator needs. |
@@ -52,12 +55,13 @@ Show what a word length costs. The same three operations run in floating point a
 - Noise model against measurement, halving FFT. At 24 bits it promises 99.95 dB on all five images, and four of them measure 97.8 to 98.2. The reason is measured too: on Camera the imaginary part, which is thrown away, holds one fifth of the error power that the real part holds, and the model expects them to be equal (2.2 dB). The zone plate, which is symmetric, measures 100.0.
 - At 10 bits the model says 15.7 dB and Camera measures 22.8. There, 99% of the waves are smaller than one step, so rounding them to nothing loses less than the model's average error.
 - For convolution the model is within 0.1 dB at 24 bits on the three photographs and the zone plate, and 4.3 dB too harsh on the test chart. In between, it misses by up to 6.9 dB on Camera (at 21 bits), because a kernel has only a few distinct coefficients and their errors do not average out.
+- Two passes for the default Gaussian: 14 multiplications instead of 49. Averaged over all 19 word lengths it loses 1.2 to 1.7 dB on four images and gains 1.1 dB on the test chart. Single lengths range from 9.5 dB worse (Camera, 14 bits) to 7.8 dB better (Camera, 9 bits), because the two sets of coefficients round differently. Camera reaches 50 dB with 8 bits instead of 9.
+- The 5 × 5 box goes from 25 to 10 and loses 2.2 to 2.6 dB on the same four images. Sobel goes from 6 to 5 and is unchanged from 9 bits up.
 
 ## Backlog
 
 Take these in order. Each needs a reference or closed-form check, and a line in Findings with measured numbers.
 
-5. **Separable convolution.** Two 1-D passes with a rounded intermediate: multiplications saved, error added.
 6. **Cheaper gradient size.** |gx| + |gy| and alpha-max-beta-min beside the integer square root, judged by the edges they change.
 7. **Export for hardware.** Coefficients, twiddles and test vectors as a C header and as hex files, with a test that reads them back.
 8. **Speed.** Move the per-frame work to a worker if a slider step takes over 50 ms on a slow machine. Measure first.
