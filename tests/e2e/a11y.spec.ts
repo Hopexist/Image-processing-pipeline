@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Page, expect, test } from '@playwright/test';
 
-const screens = ['', '#kernel=sobelx&bits=6', '#split=1&bits=24', '#kernel=motion&split=1', '#tab=edges', '#tab=edges&edgeView=gradient', '#tab=edges&size=mix', '#tab=fourier&filter=band', '#tab=fourier&scaling=block', '#tab=fourier&scaling=guard&centre=mean', '#tab=precision', '#tab=precision&map=fft&coef=12&model=1'];
+const screens = ['', '#kernel=sobelx&bits=6', '#split=1&bits=24', '#kernel=motion&split=1', '#tab=edges', '#tab=edges&edgeView=gradient', '#tab=edges&size=mix', '#tab=fourier&filter=band', '#tab=fourier&scaling=block', '#tab=fourier&scaling=guard&centre=mean', '#tab=precision', '#tab=precision&map=fft&coef=12&model=1', '#tab=report'];
 
 for (const colorScheme of ['light', 'dark'] as const) for (const hash of screens) {
   test.describe(colorScheme, () => {
@@ -51,7 +51,7 @@ const cutOff = (page: Page) => page.evaluate(() => [...document.querySelectorAll
 }).map((e) => `${e.tagName} ${e.className} ${e.textContent!.slice(0, 30)}`));
 
 test.describe('with the text size of the browser at 200%', () => {
-  for (const hash of ['#split=1&bits=24', '#tab=edges', '#tab=fourier&filter=band&scaling=guard', '#tab=precision&model=1']) {
+  for (const hash of ['#split=1&bits=24', '#tab=edges', '#tab=fourier&filter=band&scaling=guard', '#tab=precision&model=1', '#tab=report']) {
     test(`nothing is cut off at /${hash}`, async ({ playwright, launchOptions, contextOptions, viewport, baseURL }) => {
       const browser = await playwright.chromium.launch({ ...launchOptions, args: ['--blink-settings=defaultFontSize=32'] });
       const page = await browser.newPage({ ...contextOptions, viewport, baseURL });
@@ -77,7 +77,7 @@ test('Tab follows the order on the page', async ({ page, isMobile }) => {
     await page.keyboard.press('Tab');
     const at = await page.evaluate(() => {
       const e = document.activeElement!;
-      const part = e.closest('header, .frames, .register, .controls, .detail');
+      const part = e.closest('header, .intro, .frames, .register, .controls, .detail');
       const style = getComputedStyle(e);
       return part && { part: part.className || part.tagName, top: part.getBoundingClientRect().top + scrollY, ring: style.outlineStyle !== 'none' || e.matches('input') };
     });
@@ -89,6 +89,14 @@ test('Tab follows the order on the page', async ({ page, isMobile }) => {
       seen.push(at.part);
     }
   }
-  expect(seen).toEqual(['HEADER', 'frames', 'register', 'controls']);
+  expect(seen).toEqual(['HEADER', 'intro', 'frames', 'register', 'controls']);
 });
 
+test('no accessibility problems in the demo', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.verdict')).not.toBeEmpty();
+  await page.getByRole('button', { name: 'Start the demo' }).click();
+  await expect(page.locator('[aria-busy=true]')).toHaveCount(0);
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => `${n.target}`).join(', ')}`)).toEqual([]);
+});

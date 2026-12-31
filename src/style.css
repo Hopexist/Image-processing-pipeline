@@ -96,6 +96,21 @@ header { display: flex; align-items: center; gap: 8px 28px; flex-wrap: wrap; pad
 .quiet { min-height: 36px; padding: 4px 10px; border: 0; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; }
 .quiet:hover { color: var(--ink); background: var(--soft); }
 
+/* Ways in */
+.intro { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+.intro p { margin-right: 10px; }
+.strong, .plain { min-height: 36px; padding: 4px 14px; border: 1px solid var(--ink); border-radius: 4px; cursor: pointer; }
+.strong { background: var(--ink); color: var(--on-ink); }
+.plain { background: none; }
+.plain:hover { background: var(--soft); }
+.main-slot { scroll-margin-top: 12px; }
+main > .problem:not(:empty) { margin-bottom: 14px; }
+.demo { position: fixed; right: 16px; bottom: 16px; z-index: 5; width: 23rem; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow: auto; padding: 16px 18px; background: var(--panel); border: 2px solid var(--ink); border-radius: 4px; }
+.demo h2 { margin: 2px 0 6px; }
+.demo-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.demo-buttons > :first-child { margin-right: auto; border-color: transparent; }
+.dropping::after { content: 'Drop the picture to use it'; position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; border: 6px dashed var(--ink); background: color-mix(in srgb, var(--ground) 88%, transparent); font-size: 1.5rem; font-weight: 640; pointer-events: none; }
+
 /* Page */
 main { max-width: 1480px; margin: 0 auto; padding: 16px 24px 48px; }
 #workspace { display: grid; gap: 14px 28px; align-items: start; }
@@ -160,6 +175,11 @@ th { text-align: left; font-weight: 400; }
 .pairs thead th { font-weight: 600; }
 .pairs tbody th { color: var(--muted); }
 .pairs td { min-width: 9ch; }
+/* Report */
+.report-part { flex: 1 1 24rem; min-width: 0; }
+.report-part :is(th, td) { vertical-align: middle; }
+.report-part .plain { min-height: 0; padding: 0; border: 0; color: var(--ink); text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.report-part .plain:hover { background: none; text-decoration-thickness: 2px; }
 .compass { width: 132px; display: block; }
 .compass circle { fill: var(--field); stroke: var(--line); }
 .compass .axes { stroke: var(--soft); fill: none; }
@@ -305,10 +325,13 @@ input[type='checkbox'] { width: 18px; height: 18px; margin: 0; accent-color: var
   header h1 { font-size: 1rem; }
   .wide { display: none; }
   [role='tablist'] { order: 3; flex-basis: 100%; flex-wrap: wrap; justify-content: space-between; }
-  [role='tab'] { min-height: 44px; padding: 4px 9px; }
+  [role='tab'] { min-height: 44px; padding: 4px 7px; }
   .actions { gap: 0; }
   .cell.point::before { width: 6px; height: 6px; top: 40px; left: -4px; }
-  .quiet, .segmented span, select, .toggle, .export button { min-height: 44px; }
+  .quiet, .segmented span, select, .toggle, .export button, .strong, .plain, .report-part .plain { min-height: 44px; }
+  .demo { right: 0; bottom: 0; width: 100%; max-width: none; max-height: 60vh; border-width: 2px 0 0; border-radius: 0; padding: 12px 14px; }
+  main:has(~ .demo:not([hidden])) { padding-bottom: 20rem; }
+  .register { scroll-margin-bottom: 18rem; }
   .kernel input, input[type='range'] { min-height: 44px; }
   .upload { display: inline-flex; align-items: center; min-height: 44px; }
   main { padding: 12px 14px 40px; }

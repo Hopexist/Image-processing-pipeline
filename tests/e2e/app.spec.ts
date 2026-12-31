@@ -161,7 +161,7 @@ test('a link restores the settings, and nonsense in it is ignored', async ({ pag
 
 test('the page fits: no sideways scroll, and the word is in view on a laptop', async ({ page, isMobile }) => {
   if (!isMobile) await page.setViewportSize({ width: 1366, height: 700 });
-  for (const tab of ['conv', 'edges', 'fourier', 'precision']) {
+  for (const tab of ['conv', 'edges', 'fourier', 'precision', 'report']) {
     await page.goto(`/?${tab}#tab=${tab}`);
     await expect(verdict(page)).not.toBeEmpty();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
@@ -315,7 +315,7 @@ test('on a phone a finger can scroll from anywhere, and every control is large e
   await strip.tap({ position: { x: (await strip.boundingBox())!.width / 2 - 4, y: 20 } });
   await expect(title).toContainText('12-bit word');
   const low = await page.evaluate(() => [...document.querySelectorAll('button, select, input[type=range], input[type=text], .segmented label, .toggle, .upload, .strip')]
-    .filter((e) => e.getBoundingClientRect().height < 43.5).map((e) => e.outerHTML.slice(0, 80)));
+    .filter((e) => e.getClientRects().length && e.getBoundingClientRect().height < 43.5).map((e) => e.outerHTML.slice(0, 80)));
   expect(low).toEqual([]);
 });
 
@@ -331,4 +331,87 @@ test('letting go over the word changes it only when the press began there', asyn
   await page.mouse.up();
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   await expect(page.locator('.reg-title')).toContainText('10-bit word');
+});
+
+/** A picture that is half black and half white, 60 × 40. */
+const twoHalves = (page: Page) => page.evaluate(() => {
+  const c = document.createElement('canvas');
+  [c.width, c.height] = [60, 40];
+  const x = c.getContext('2d')!;
+  x.fillStyle = '#fff';
+  x.fillRect(30, 0, 30, 40);
+  x.fillStyle = '#000';
+  x.fillRect(0, 0, 30, 40);
+  return c.toDataURL('image/png').split(',')[1];
+});
+
+test('the demo walks through the tools, and gives your settings back', async ({ page }) => {
+  await page.goto('/#tab=edges&bits=9&image=coins');
+  await expect(verdict(page)).toContainText('At 9 bits');
+  await page.getByRole('button', { name: 'Start the demo' }).click();
+  const demo = page.getByRole('region', { name: 'Demo' });
+  const next = demo.getByRole('button', { name: 'Next' });
+  await expect(next).toBeFocused();
+  for (const [step, says] of [[1, 'At 10 bits the output'], [2, 'At 10 bits the rebuilt'], [3, 'At 16 bits the rebuilt'], [4, 'At 13 bits the rebuilt'], [5, 'the two versions share'], [6, 'Measuring your picture']] as const) {
+    await expect(demo).toContainText(`Step ${step} of 6`);
+    await expect(verdict(page)).toContainText(says);
+    if (step === 3) await expect(page.locator('.strip')).toBeInViewport();
+    if (step < 6) await page.keyboard.press('Enter'); // the focus stays on Next
+  }
+  await expect(demo.getByRole('button', { name: 'Use your own image' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(demo).toBeHidden();
+  await expect(verdict(page)).toContainText('At 9 bits');
+  await expect(page.getByRole('radio', { name: 'Coins' })).toBeChecked();
+});
+
+test('your own image goes straight to its report', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/');
+  await expect(verdict(page)).not.toBeEmpty();
+  const buffer = Buffer.from(await twoHalves(page), 'base64');
+  const asked = page.waitForEvent('filechooser');
+  await page.getByRole('region', { name: 'Try it' }).getByRole('button', { name: 'Use your own image' }).click();
+  await (await asked).setFiles({ name: 'halves.png', mimeType: 'image/png', buffer });
+  await expect(page.getByRole('tab', { name: 'Report' })).toHaveAttribute('aria-selected', 'true');
+  await expect(verdict(page)).toContainText('Measuring');
+  const opener = page.locator('.report-part').getByRole('button', { name: 'Convolution' });
+  await opener.focus();
+  await expect(verdict(page)).toContainText(/For this picture the convolution needs \d+ bits, the edge gradient \d+ bits and the FFT \d+ bits/, { timeout: 60_000 });
+  await expect(opener).toBeFocused(); // the measurements did not take it away
+  await expect(page.locator('.steps')).toContainText('0 and 255');
+  const saved = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save edges.png' }).click();
+  const png = readFileSync(await (await saved).path());
+  expect([png.subarray(1, 4).toString(), png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual(['PNG', 256, 256]);
+  await page.locator('.report-part').getByRole('button', { name: 'FFT, halve every stage' }).click();
+  await expect(verdict(page)).toContainText('the rebuilt image');
+  await expect(page.getByRole('radio', { name: 'Your image' })).toBeChecked();
+});
+
+test('a picture can be dropped on the page or pasted', async ({ page }) => {
+  await page.goto('/#tab=edges');
+  await expect(verdict(page)).not.toBeEmpty();
+  const b64 = await twoHalves(page);
+  const send = (kind: 'drop' | 'paste', name: string) => page.evaluate(([kind, name, b64]) => {
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], name, { type: 'image/png' }));
+    if (kind === 'paste') document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+    else for (const type of ['dragover', 'drop']) document.body.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }));
+  }, [kind, name, b64]);
+  for (const kind of ['drop', 'paste'] as const) {
+    await page.getByRole('radio', { name: 'Camera' }).check();
+    await send(kind, 'halves.png');
+    await expect(page.getByRole('radio', { name: 'Your image' })).toBeChecked();
+    await expect(page.getByRole('tab', { name: 'Edges' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('body')).not.toHaveClass(/dropping/);
+  }
+  // One that arrives during the demo ends it, and stays.
+  await page.getByRole('radio', { name: 'Camera' }).check();
+  await page.getByRole('button', { name: 'Start the demo' }).click();
+  await expect(verdict(page)).toContainText('the output is');
+  await send('drop', 'halves.png');
+  await expect(page.getByRole('region', { name: 'Demo' })).toBeHidden();
+  await expect(page.getByRole('radio', { name: 'Your image' })).toBeChecked();
+  await expect(page.getByRole('tab', { name: 'Edges' })).toHaveAttribute('aria-selected', 'true');
 });

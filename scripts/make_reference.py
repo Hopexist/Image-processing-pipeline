@@ -463,6 +463,15 @@ for name in ("camera", "coins", "brick"):
     runs = np.flatnonzero(np.diff(np.concatenate([[False], edges, [False]]).astype(int)))
     ref["cannySum"].append({"image": name, "low": 60, "high": 150, "count": int(edges.sum()), "runs": runs.tolist()})
 
+# What the report says about a picture. Fine detail is the share of the variance above one wave in 8 pixels.
+ref["facts"] = []
+for name in ("camera", "coins", "brick"):
+    photo = np.frombuffer((ROOT / "public/images" / f"{name}.gray").read_bytes(), np.uint8).reshape(256, 256).astype(float)
+    f = np.fft.fftfreq(256)
+    power = np.abs(np.fft.fft2(photo - photo.mean())) ** 2
+    fine = power[np.hypot(f[:, None], f[None, :]) > 0.125].sum() / power.sum()
+    ref["facts"].append({"image": name, "mean": photo.mean(), "deviation": photo.std(), "min": photo.min(), "max": photo.max(), "fine": fine})
+
 path = ROOT / "tests/unit/reference.json"
 path.write_text(json.dumps(ref, separators=(",", ":")))
 print(path, path.stat().st_size)

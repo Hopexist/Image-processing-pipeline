@@ -1,9 +1,9 @@
-import { runConvolution, runEdges, runFourier } from './engine/pipeline.ts';
+import { runConvolution, runEdges, runFourier, runReport } from './engine/pipeline.ts';
 import type { Settings } from './engine/pipeline.ts';
 import type { Plane } from './engine/plane.ts';
 
 /** The slow part of each tool. */
-export const TASKS = { conv: runConvolution, edges: runEdges, fourier: runFourier };
+export const TASKS = { conv: runConvolution, edges: runEdges, fourier: runFourier, report: runReport };
 export type Task = keyof typeof TASKS;
 export type Result = ReturnType<(typeof TASKS)[Task]>;
 export interface Request {

@@ -2,7 +2,7 @@
 
 How many bits does image processing need? This project runs convolution, Canny edge detection and a 2-D FFT twice: once in floating point, and once in the fixed point that hardware uses, with any word length from 6 to 24 bits. A web app shows the two side by side and lets you follow one pixel down to its bits. All of the image arithmetic is written from scratch.
 
-**[Open the app](https://hopexist.github.io/Image-processing-pipeline/)**. It runs in the browser, and your own images stay there.
+**[Open the app](https://hopexist.github.io/Image-processing-pipeline/)**. Start the demo for a guided walk in six steps, or use your own image and get a report on it. Everything runs in the browser, and your images never leave it.
 
 ![The Fourier tool at 10 bits. The left half of the image is rebuilt in floating point and looks clean. The right half, in fixed point, is full of noise.](docs/images/fourier-dark.png)
 
@@ -30,7 +30,15 @@ These use a Gaussian blur with σ = 1, Sobel after a σ = 1.4 blur, and a 256 ×
 
 ![The Precision tool: PSNR against word length for every measurement](docs/images/precision.png)
 
-## The four tools
+## Try your own image
+
+Choose a file at the top of the page, or drop or paste a picture anywhere on it. The report then runs all three operations on it, measures the shortest word each of them needs, and describes the picture: its average brightness, its contrast, how much fine detail it has and how many edges. You can save the three results as PNG files.
+
+![The Report tool, with a photograph of coins blurred, reduced to its edges and rebuilt from its waves, and the bits each operation needs](docs/images/report.png)
+
+Pictures are cropped to a square, scaled to 256 × 256 and made grey.
+
+## The tools
 
 **Convolution.** Pick or edit a kernel, and see the pixels, the integer coefficients, the exact sum and the accumulator width it needs. Split a kernel into a row and a column where that is possible.
 

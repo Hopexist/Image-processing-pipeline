@@ -9,6 +9,7 @@ const shots = [
   ['edges', '#tab=edges', 1366, 'light'],
   ['fourier-dark', '#tab=fourier', 1366, 'dark'],
   ['precision', '#tab=precision', 1366, 'light'],
+  ['report', '#tab=report&image=coins', 1366, 'light'],
   ['phone', '#tab=fourier&image=coins', 390, 'light'],
 ];
 await Promise.all(shots.map(async ([name, hash, width, colorScheme]) => {

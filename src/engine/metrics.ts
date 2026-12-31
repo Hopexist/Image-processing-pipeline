@@ -1,3 +1,4 @@
+import { type Spectrum, binFrequency } from './fft.ts';
 import type { Plane } from './plane.ts';
 
 export interface ErrorStats {
@@ -47,4 +48,24 @@ export function compareEdges(a: Uint8Array, b: Uint8Array): EdgeAgreement {
     else if (q) onlyFixed++;
   }
   return { both, onlyFloat, onlyFixed, overlap: both / (both + onlyFloat + onlyFixed) };
+}
+
+/** What a picture is like, in the terms that decide how many bits it needs. */
+export function describeImage(img: Plane, { w, h, re, im }: Spectrum) {
+  const n = img.data.length;
+  const mean = img.data.reduce((a, b) => a + b, 0) / n;
+  let [sq, min, max] = [0, Infinity, -Infinity];
+  for (const v of img.data) {
+    sq += (v - mean) ** 2;
+    min = Math.min(min, v);
+    max = Math.max(max, v);
+  }
+  let [fine, all] = [0, 0];
+  for (let i = 1; i < re.length; i++) { // bin 0 is the average
+    const power = re[i] ** 2 + im[i] ** 2;
+    all += power;
+    if (Math.hypot(binFrequency(i % w, w), binFrequency(Math.floor(i / w), h)) > 1 / 8) fine += power;
+  }
+  /** `fine` is the share of the variance in waves shorter than 8 pixels. Null for a flat picture. */
+  return { mean, deviation: Math.sqrt(sq / n), min, max, fine: max > min ? fine / all : null };
 }

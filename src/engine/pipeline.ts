@@ -2,8 +2,8 @@ import { convolve } from './convolve.ts';
 import { type EdgeOptions, fixedEdges, floatEdges } from './edges.ts';
 import { type FilterKind, type FilterShape, type Spectrum, fft2, ifft2, radialFilter } from './fft.ts';
 import { type FixedConvolution, type FixedPlane, type FixedSpectrum, MAX_BITS, MIN_BITS, type Centre, type Rounding, type Scaling, addConstant, applyGain, centreValue, fixedConvolve, fixedTransform, isAdaptive, extraBits, pixels, pixelsToWords, spectrumScale, toReal, worstOutput } from './fixed.ts';
-import { type Factors, type Kernel, factorise } from './kernels.ts';
-import { compare, compareEdges, toPsnr } from './metrics.ts';
+import { type Factors, type Kernel, factorise, isSigned } from './kernels.ts';
+import { compare, compareEdges, describeImage, toPsnr } from './metrics.ts';
 import { convolutionNoise, fourierNoise, gradientNoise, separableNoise } from './noise.ts';
 import { type Border, type Plane, plane, toBytes } from './plane.ts';
 
@@ -101,6 +101,16 @@ export function runFourier(img: Plane, s: Settings) {
   const a = floatFourier(input.float, s);
   const b = fixedFourier(input.fixed, a, s);
   return { ...a, ...b, error: compare(a.float, b.fixed) };
+}
+
+/** The same settings with every operation on the original picture. */
+export const onOriginal = (s: Settings): Settings => ({ ...s, chain: false });
+
+/** All three operations on one picture, and what the picture is like. */
+export function runReport(img: Plane, settings: Settings) {
+  const s = onOriginal(settings);
+  const fourier = runFourier(img, s);
+  return { conv: { ...runConvolution(img, s), signed: isSigned(s.kernel) }, edges: runEdges(img, s), fourier, facts: describeImage(img, fourier.spectrum) };
 }
 
 export interface SweepRow {

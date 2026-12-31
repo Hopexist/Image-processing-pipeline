@@ -4,13 +4,16 @@ import { type Result, Runner } from './compute.ts';
 import { SIDE, testChart, zonePlate } from './engine/images.ts';
 import { type Plane, plane } from './engine/plane.ts';
 import { type ImageId, type State, Store, decodeState, encodeState, settings } from './state.ts';
+import { Demo } from './ui/demo.ts';
 import { h } from './ui/dom.ts';
 import { greyPaint, paint } from './ui/frame.ts';
 import { Register } from './ui/register.ts';
+import { acceptAnywhere, readImage } from './ui/upload.ts';
 import { convView } from './views/conv.ts';
 import { edgesView } from './views/edges.ts';
 import { fourierView } from './views/fourier.ts';
 import { precisionView } from './views/precision.ts';
+import { reportView } from './views/report.ts';
 import type { View } from './views/view.ts';
 
 const store = new Store(decodeState(location.hash));
@@ -20,7 +23,8 @@ const TABS: { id: State['tab']; name: string; make: () => View<any> }[] = [
   { id: 'conv', name: 'Convolution', make: () => convView(store, chosen) },
   { id: 'edges', name: 'Edges', make: () => edgesView(store) },
   { id: 'fourier', name: 'Fourier', make: () => fourierView(store, chosen) },
-  { id: 'precision', name: 'Precision', make: () => precisionView(store, () => refresh()) },
+  { id: 'precision', name: 'Precision', make: () => precisionView(store, () => refresh('precision')) },
+  { id: 'report', name: 'Report', make: () => reportView(store, () => refresh('report')) },
 ];
 const views = new Map<string, View<any>>();
 const runner = new Runner();
@@ -93,35 +97,38 @@ function addThumb(id: ImageId, name: string, img: Plane) {
   radios.set(id, radio);
   picker.append(label);
 }
-const file = h('input', { type: 'file', accept: 'image/*', class: 'sr-only', id: 'file' });
-file.addEventListener('change', async () => {
-  const f = file.files?.[0];
-  file.value = '';
-  if (!f) return;
+/** Set when the picture was asked for at the top of the page, where the answer is the report. */
+let reportNext = false;
+async function useImage(f: File) {
+  const patch: Partial<State> = reportNext ? { image: 'upload', tab: 'report' } : { image: 'upload' };
+  reportNext = false;
   problem.textContent = '';
   try {
-    const bmp = await createImageBitmap(f);
-    const side = Math.min(bmp.width, bmp.height);
-    const c = h('canvas', { width: SIDE, height: SIDE });
-    const ctx = c.getContext('2d', { willReadFrequently: true })!;
-    ctx.fillStyle = '#fff'; // behind transparent pixels
-    ctx.fillRect(0, 0, SIDE, SIDE);
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, SIDE, SIDE);
-    bmp.close();
-    const { data } = ctx.getImageData(0, 0, SIDE, SIDE);
-    const img = plane(SIDE, SIDE);
-    for (let i = 0; i < img.data.length; i++) img.data[i] = Math.round(0.299 * data[4 * i] + 0.587 * data[4 * i + 1] + 0.114 * data[4 * i + 2]);
+    const img = await readImage(f);
     images.set('upload', img);
     uploads++;
     addThumb('upload', 'Your image', img);
-    store.set({ image: 'upload' });
+    demo.close(); // or its end would bring the old picture back
+    store.set(patch);
   } catch {
     problem.textContent = `${f.name} could not be opened. Choose a PNG, JPEG, WebP or GIF file.`;
   }
+}
+const file = h('input', { type: 'file', accept: 'image/*', class: 'sr-only', id: 'file' });
+file.addEventListener('change', () => {
+  const f = file.files?.[0];
+  file.value = '';
+  if (f) void useImage(f);
 });
+file.addEventListener('cancel', () => { reportNext = false; });
+const choose = () => {
+  reportNext = true;
+  file.click();
+};
+acceptAnywhere((f) => void useImage(f));
 const source = h('fieldset', { class: 'source' }, h('legend', {}, 'Image'), picker, file,
-  h('label', { for: 'file', class: 'upload', title: 'Stays on this device. Cropped to a square and made grey.' }, 'Use your own'), problem);
+  h('label', { for: 'file', class: 'upload' }, 'Use your own'),
+  h('p', { class: 'note' }, 'Or drop or paste a picture anywhere on the page. It stays on this device.'));
 
 /* Page */
 const register = new Register(store);
@@ -132,9 +139,14 @@ const fieldSlot = h('div', { class: 'fields' });
 const aboutSlot = h('section', { class: 'about' });
 const workspace = h('div', { id: 'workspace', role: 'tabpanel', tabindex: -1 },
   mainSlot, verdict, register.el, h('aside', { class: 'controls', 'aria-label': 'Settings' }, source, fieldSlot), detailSlot, aboutSlot);
+const startDemo = h('button', { type: 'button', class: 'strong', onclick: () => demo.start() }, 'Start the demo');
+const demo = new Demo(store, { pictures: mainSlot, word: register.el }, startDemo, choose);
+const intro = h('section', { class: 'intro', 'aria-label': 'Try it' },
+  h('p', {}, 'How many bits does a picture need? See it on ours, then try yours.'),
+  startDemo, h('button', { type: 'button', class: 'plain', onclick: choose }, 'Use your own image'));
 document.getElementById('app')!.append(
   h('header', {}, h('h1', {}, 'Image processing pipeline'), tablist, h('div', { class: 'actions' }, copy, theme, say)),
-  h('main', {}, workspace));
+  h('main', {}, intro, problem, workspace), demo.el);
 
 let shown = '';
 /** The finished result each tool shows: the settings it belongs to, and the state they came from. Coming back to a tab costs nothing. */
@@ -144,8 +156,8 @@ const painted = new Map<string, string>();
 let asked = '';
 /** Uploads share one name, so this tells them apart. */
 let uploads = 0;
-function refresh() {
-  painted.delete('precision');
+function refresh(tab: State['tab']) {
+  painted.delete(tab);
   schedule();
 }
 

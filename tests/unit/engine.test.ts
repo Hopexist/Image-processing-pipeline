@@ -6,9 +6,9 @@ import { convolveFft, fft2, ifft2, radialFilter } from '../../src/engine/fft.ts'
 import { type FixedPlane, encodeKernel, fixedConvolve, fixedTransform, isqrt, pixels, pixelsToWords, shiftRound, spectrumScale, toReal } from '../../src/engine/fixed.ts';
 import { testChart, zonePlate } from '../../src/engine/images.ts';
 import { FIXED_KERNELS, GRADIENTS, factorise, gaussian, multiplications } from '../../src/engine/kernels.ts';
-import { compare } from '../../src/engine/metrics.ts';
+import { compare, describeImage } from '../../src/engine/metrics.ts';
 import { convolutionNoise, fourierNoise, gradientNoise, separableNoise } from '../../src/engine/noise.ts';
-import { runConvolution, runEdges, runFourier, sweeper } from '../../src/engine/pipeline.ts';
+import { runConvolution, runEdges, runFourier, runReport, sweeper } from '../../src/engine/pipeline.ts';
 import { type Border, type Plane, borderIndex, plane } from '../../src/engine/plane.ts';
 import { DEFAULTS, settings } from '../../src/state.ts';
 import ref from './reference.json';
@@ -372,5 +372,30 @@ describe('ways to get the size of a gradient', () => {
     expect(row('root').predicted.gradient).toBeGreaterThan(0);
     expect(row('sum').predicted.gradient).toBeNull();
     expect(row('sum').edgesDiffer).toBe((({ onlyFloat, onlyFixed }) => onlyFloat + onlyFixed)(runEdges(photo('coins'), settings({ ...DEFAULTS, size: 'sum' })).agreement));
+  });
+});
+
+describe('report', () => {
+  it.each(ref.facts)('describes $image as NumPy does', (c) => {
+    const img = photo(c.image);
+    const f = describeImage(img, fft2(img));
+    expect([f.min, f.max]).toEqual([c.min, c.max]);
+    expect(f.mean).toBeCloseTo(c.mean, 9);
+    expect(f.deviation).toBeCloseTo(c.deviation, 9);
+    expect(f.fine).toBeCloseTo(c.fine, 9);
+  });
+
+  it('knows that a flat picture has no detail', () => {
+    const img = plane(16, 16, new Float64Array(256).fill(77));
+    expect(describeImage(img, fft2(img))).toEqual({ mean: 77, deviation: 0, min: 77, max: 77, fine: null });
+  });
+
+  it('works on the original picture, whatever feeds the other tools', () => {
+    const img = photo('coins');
+    const s = settings(DEFAULTS);
+    const r = runReport(img, { ...s, chain: true });
+    expect(r.edges.agreement).toEqual(runEdges(img, s).agreement);
+    expect(r.fourier.error).toEqual(runFourier(img, s).error);
+    expect(r.conv.error).toEqual(runConvolution(img, s).error);
   });
 });

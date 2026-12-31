@@ -20,6 +20,7 @@ Show what a word length costs. The same three operations run in floating point a
 12. **Export for hardware.** Coefficients, twiddles and test vectors as a C header and as hex files.
 13. **Speed.** The arithmetic of every tool runs in a worker, and pictures that did not change are not painted again.
 14. **Accessibility and phone pass.** Text can grow to 200%, and Tab follows the order on the page.
+15. **Demo and report.** A guided walk in six steps on the real tools, a report on any picture, and images by file, drop or paste.
 
 ## Decisions
 
@@ -51,6 +52,9 @@ Show what a word length costs. The same three operations run in floating point a
 | Canny ties go to the left or upper pixel | Same as OpenCV, so the two can be compared pixel for pixel. |
 | 256 × 256 images | A power of two, and fast enough to follow a slider. |
 | One worker, and only the newest request waits | A slider then never builds a queue. The page keeps the last result, whole, until the next one is there, so that the picture, the bits and the sentence always agree. |
+| The demo runs on the real tools, and gives the settings back at the end | Nothing in it is staged, and a visitor can touch everything along the way. Each step starts from the defaults, so that its text is true. A test checks those claims against the engine. |
+| The button at the top leads to the report; a drop, a paste or the link in the settings stays in the tool | Someone at the top wants an answer about a picture. Someone in a tool wants that tool on another picture. |
+| The report ignores "Use the convolved image as input" | It compares three operations on one picture. In a chain the second would inherit the errors of the first. |
 | Every push to `main` updates the live site, if the checks pass | The site and the README then always describe the same version. |
 | If the worker cannot load, the page does the work itself | Slower, but nothing is lost. |
 

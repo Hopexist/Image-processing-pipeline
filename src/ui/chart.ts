@@ -18,7 +18,7 @@ const [L, R, T, B] = [36 * K, 10 * K, 10, 44 * K];
 const [TOP_DB, LOW_DB] = [150, -20];
 const Y = (db: number) => T + ((TOP_DB - Math.max(LOW_DB, Math.min(TOP_DB, db))) / (TOP_DB - LOW_DB)) * (H - T - B);
 
-const db = (v: number) => (Number.isFinite(v) ? `${fmt(v)} dB` : 'exact');
+export const db = (v: number) => (Number.isFinite(v) ? `${fmt(v)} dB` : 'exact');
 
 /** PSNR against word length. The current word length is marked, and a click changes it. */
 export class SweepChart {

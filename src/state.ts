@@ -5,7 +5,7 @@ import { FIXED_KERNELS, type GradientId, type Kernel, type KernelId, gaussian } 
 import type { Settings } from './engine/pipeline.ts';
 import type { Border } from './engine/plane.ts';
 
-type TabId = 'conv' | 'edges' | 'fourier' | 'precision';
+type TabId = 'conv' | 'edges' | 'fourier' | 'precision' | 'report';
 export type ImageId = 'camera' | 'coins' | 'brick' | 'chart' | 'zone' | 'upload';
 
 /** Flat and primitive, so that it fits in a link. */
@@ -59,7 +59,7 @@ export const DEFAULTS: State = {
 };
 
 const CHOICES: { [K in keyof State]?: readonly State[K][] } = {
-  tab: ['conv', 'edges', 'fourier', 'precision'],
+  tab: ['conv', 'edges', 'fourier', 'precision', 'report'],
   image: ['camera', 'coins', 'brick', 'chart', 'zone'], // an upload cannot travel in a link
   coef: [0, ...Array.from({ length: MAX_BITS - MIN_BITS + 1 }, (_, i) => MIN_BITS + i)],
   rounding: ['nearest', 'truncate', 'even'],
