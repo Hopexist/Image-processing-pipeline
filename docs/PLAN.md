@@ -19,6 +19,7 @@ Show what a word length costs. The same three operations run in floating point a
 11. **Cheaper gradient size.** |x| + |y| or max + 3/8 min in place of the integer square root, in fixed point only.
 12. **Export for hardware.** Coefficients, twiddles and test vectors as a C header and as hex files.
 13. **Speed.** The arithmetic of every tool runs in a worker, and pictures that did not change are not painted again.
+14. **Accessibility and phone pass.** Text can grow to 200%, and Tab follows the order on the page.
 
 ## Decisions
 
@@ -45,6 +46,8 @@ Show what a word length costs. The same three operations run in floating point a
 | Float magnitudes drop their last bits before Canny | On a clean step two pixels tie exactly. Errors near 1e-15 used to pick the winner, which put 1422 needless edge pixels on the test chart. |
 | The export holds a 32 × 32 piece of the image, and one row for the FFT | Small enough to read and to simulate, and each piece is complete: the same rules, with its own border and its own shifts. |
 | Coefficients are exported already flipped, and a split kernel as 1 × n and n × 1 | The receiving side is then a plain sum of products, the same for one pass or two. |
+| In the register, the 7 × 7 kernel, the FFT stages and the map, text grows only as far as its cell allows | These grids have to stay on one line to make sense. The bits, the marked pixel and the result are also written out above or beside them, in text that grows in full. |
+| Large text on a desktop gets the layout for a small screen | Two columns at 200% leave neither enough room. |
 | Canny ties go to the left or upper pixel | Same as OpenCV, so the two can be compared pixel for pixel. |
 | 256 × 256 images | A power of two, and fast enough to follow a slider. |
 | One worker, and only the newest request waits | A slider then never builds a queue. The page keeps the last result, whole, until the next one is there, so that the picture, the bits and the sentence always agree. |
@@ -79,6 +82,4 @@ Show what a word length costs. The same three operations run in floating point a
 
 ## Backlog
 
-Take these in order. Each needs a reference or closed-form check, and a line in Findings with measured numbers.
-
-9. **Accessibility and phone pass**, by keyboard and with 200% text.
+Empty. A new item needs a reference or closed-form check, and a line in Findings with measured numbers.

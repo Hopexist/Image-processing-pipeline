@@ -11,8 +11,10 @@ export const SERIES: { key: SeriesKey; name: string; cls: string }[] = [
   { key: 'fftGuard', name: 'FFT, guard bits', cls: 's-guard' },
 ];
 
-const H = 300;
-const [L, R, T, B] = [36, 10, 10, 44];
+/** The reader's text size, 1 at the default. Labels grow with it, and so does the room for them. */
+const K = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
+const H = 240 + 60 * K;
+const [L, R, T, B] = [36 * K, 10 * K, 10, 44 * K];
 const [TOP_DB, LOW_DB] = [150, -20];
 const Y = (db: number) => T + ((TOP_DB - Math.max(LOW_DB, Math.min(TOP_DB, db))) / (TOP_DB - LOW_DB)) * (H - T - B);
 
@@ -88,16 +90,16 @@ export class SweepChart {
     const text = (x: number, y: number, anchor: string, t: string) => svg('text', { class: 'tick', x, y, 'text-anchor': anchor }, t);
     const line = (cls: string, x1: number, y1: number, x2: number, y2: number) => svg('line', { class: cls, x1, y1, x2, y2 });
     const now = this.x(this.bits);
-    const every = w < 500 ? 3 : 2;
+    const every = w < 250 * K ? 6 : w < 500 * K ? 3 : 2;
     const ticks = Array.from({ length: (MAX_BITS - MIN_BITS) / every + 1 }, (_, i) => MIN_BITS + i * every);
     const path = (cls: string, points: [number, number][]) => svg('path', { class: `line ${cls}`, d: points.map(([b, v], i) => `${i ? 'L' : 'M'}${this.x(b).toFixed(1)} ${Y(v).toFixed(1)}`).join('') });
     const predictions = !this.model ? [] : SERIES.map((s) => path(`${s.cls} model`, this.rows.flatMap((r) => (r.predicted[s.key] === null ? [] : [[r.bits, r.predicted[s.key]!]]))));
     this.root.replaceChildren(
-      ...[0, 50, 100, 150].flatMap((v) => [line('grid', L, Y(v), w - R, Y(v)), text(L - 7, Y(v) + 4, 'end', String(v))]),
-      ...ticks.map((b) => text(this.x(b), H - B + 18, 'middle', String(b))),
-      text((L + w - R) / 2, H - 6, 'middle', 'Word length (bits)'),
+      ...[0, 50, 100, 150].flatMap((v) => [line('grid', L, Y(v), w - R, Y(v)), text(L - 7, Y(v) + 4 * K, 'end', String(v))]),
+      ...ticks.map((b) => text(this.x(b), H - B + 18 * K, 'middle', String(b))),
+      text((L + w - R) / 2, H - 6 * K, 'middle', 'Word length (bits)'),
       line('target', L, Y(this.target), w - R, Y(this.target)),
-      ...(w < 500 ? [] : [text(w - R, Y(this.target) + 16, 'end', `Above ${this.target} dB the difference is hard to see`)]),
+      ...(w < 500 * K ? [] : [text(w - R, Y(this.target) + 16 * K, 'end', `Above ${this.target} dB the difference is hard to see`)]),
       line('cursor', now, T, now, H - B), this.hover,
       ...predictions, ...SERIES.map((s) => path(s.cls, this.rows.map((r) => [r.bits, r[s.key]]))));
   }

@@ -131,8 +131,7 @@ const detailSlot = h('div', { class: 'detail-slot' });
 const fieldSlot = h('div', { class: 'fields' });
 const aboutSlot = h('section', { class: 'about' });
 const workspace = h('div', { id: 'workspace', role: 'tabpanel', tabindex: -1 },
-  h('div', { class: 'results' }, mainSlot, verdict, register.el, detailSlot, aboutSlot),
-  h('aside', { class: 'controls', 'aria-label': 'Settings' }, source, fieldSlot));
+  mainSlot, verdict, register.el, h('aside', { class: 'controls', 'aria-label': 'Settings' }, source, fieldSlot), detailSlot, aboutSlot);
 document.getElementById('app')!.append(
   h('header', {}, h('h1', {}, 'Image processing pipeline'), tablist, h('div', { class: 'actions' }, copy, theme, say)),
   h('main', {}, workspace));

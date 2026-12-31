@@ -48,6 +48,8 @@ Every number in the README, the app text and the docs comes from `results/`, a t
 - The register is the one bold element: it sets the word length and shows the bits of the inspected value. Keep the rest quiet.
 - The images, the verdict and the register must fit in 1366 × 700. A browser test checks this.
 - On a phone, buttons are at least 44 px high, and the settings come straight after the register.
+- Text sizes are in rem and breakpoints in em, so that the reader's text size counts. A browser test at 200% checks that nothing is cut off or scrolls sideways.
+- The order in the page is the order on a phone and of the Tab key. The wide layout moves the settings beside it with the grid, never with `order`.
 - Dark colours appear twice in `style.css` (theme button, and system setting). Change both.
 - Build DOM with `h()` and `svg()`, which create text nodes. Do not use `innerHTML`.
 - A new state key goes in `DEFAULTS`, with its choices or range beside it, because links are untrusted input.

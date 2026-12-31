@@ -142,12 +142,11 @@ export function convView(store: Store, image: () => Plane): View<ReturnType<type
       const line = Array.from({ length: n }, (_, i) => i - half);
       /** The coefficient that meets the pixel at (i, j): the kernel is flipped. */
       const meets = (c: number[], i: number, j: number) => c[(half - j) * n + half - i];
-      /** Cells as wide as their longest number. They scroll where that is too wide, and then take focus for the arrow keys. */
+      /** Cells as wide as their longest number. They scroll where that is too wide. */
       const box = (title: string, cls: string, cells: HTMLElement[]) => {
         const digits = Math.max(...cells.map((c) => c.textContent!.length));
-        const wide = digits > 4;
-        return h('div', wide ? { class: 'grid-box', role: 'group', tabindex: 0, 'aria-label': title } : { class: 'grid-box' }, h('h2', {}, title),
-          h('div', { class: `cells-grid${cls}`, style: wide ? `--cell:${digits + 1}ch` : undefined }, ...cells));
+        return h('div', { class: 'grid-box', role: 'group', 'aria-label': title }, h('h2', {}, title),
+          h('div', { class: `cells-grid${cls}`, style: digits > 4 ? `--cell:${digits + 1}ch` : undefined }, ...cells));
       };
       const grids = (left: string, values: HTMLElement[], right: string, codes: number[]) => h('div', { class: 'grids', style: `--n:${n}` },
         box(left, '', values),
@@ -171,6 +170,8 @@ export function convView(store: Store, image: () => Plane): View<ReturnType<type
           h('dt', { class: 'is-fixed' }, 'Fixed point'), h('dd', {}, fmt(r.real.data[at], 7)),
           h('dt', { class: 'is-float' }, 'Floating point'), h('dd', {}, fmt(r.float.data[at], 7)),
           h('dt', {}, 'Coefficients add up to'), h('dd', {}, fmt(got, 5), h('small', {}, Math.abs(got - sum) < 1e-9 ? ' as designed' : fmt(got, 5) === fmt(sum, 5) ? `, off by ${fmt(got - sum)}` : ` instead of ${fmt(sum, 5)}`))));
+      // A box that scrolls takes focus, so that the arrow keys can move it.
+      for (const b of detail.querySelectorAll<HTMLElement>('.grid-box')) if (b.scrollWidth > b.clientWidth) b.tabIndex = 0;
       return { name: `Output at (${x}, ${y})`, code, frac: fixed.out.frac, signed: true };
     },
     verdict: (s) => `At ${s.bits} bits the output is ${quality(r.error, 'grey levels')}.${r.fixed.out.saturated ? ` ${r.fixed.out.saturated} pixels hit the end of the word and were clipped.` : ''}`,

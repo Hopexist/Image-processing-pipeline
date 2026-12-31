@@ -24,15 +24,11 @@ Run started 2026-12-31 00:50 UTC on `claude/optimistic-edison-wa20k2`. It stops 
 
 8. **Speed.** Each tool now computes in a worker, and painting no longer repeats pictures that did not change. With the CPU slowed four times, a word-length step blocks the page for about 50 ms (convolution), under 50 (edges) and 53 (Fourier), against 167, 277 and 312. The pictures are the same to within one level of 255. The Precision sweep takes as long as before, about 6 s. The review found that a download could be labelled with settings newer than its numbers; it is now built from the state at the click.
 
-## Now: 9. Accessibility and phone pass
+9. **Accessibility and phone pass.** Body text ignored the reader's text size, and the parts that did grow were cut off. At 200% nothing is cut off or scrolls sideways now, on a desktop and a phone, in all four tools. The settings came after the detail in Tab order but before it on small screens; the page structure now matches. Both have browser tests.
 
-Done means: every control works from the keyboard, with a visible focus and a sensible order. At 200% text size nothing is cut off, overlaps or scrolls sideways, on a phone and on a desktop.
+## Now: the last passes
 
-Check: a browser test at 200% text for each tool, the axe run, and screenshots.
-
-## Next
-
-The rest of the backlog in `docs/PLAN.md`, in order.
+One each on: the README from a clean clone, unusual input, keyboard and phone use, dead code.
 
 ## Decisions
 
