@@ -1,7 +1,7 @@
 import type { Kernel } from './kernels.ts';
 import { convolve } from './convolve.ts';
 import { type Border, type Plane, plane } from './plane.ts';
-import { type Spectrum, bitReverse, isPowerOfTwo, twiddles } from './fft.ts';
+import { type Spectrum, bitReverse, ifft2, isPowerOfTwo, twiddles } from './fft.ts';
 
 /*
  * Fixed-point arithmetic on integers held in doubles. Every product and sum here stays below
@@ -143,11 +143,53 @@ export interface FixedSpectrum extends Spectrum {
   saturated: number;
 }
 
-/** One pixel step is 1/256 of full scale, so an 8-bit pixel needs a 9-bit signed word to be exact. */
-export function pixelsToWords(p: Plane, bits: number, mode: Rounding): FixedSpectrum {
+/** What is subtracted from every pixel before the FFT, so that the average does not fill the word. */
+export type Centre = 'none' | 'mid' | 'mean';
+
+/** Always a whole number, so that subtracting it from a pixel is exact. */
+export function centreValue(p: Plane, centre: Centre): number {
+  if (centre === 'none') return 0;
+  if (centre === 'mid') return 128;
+  return Math.floor(p.data.reduce((a, b) => a + b, 0) / p.data.length + 0.5);
+}
+
+/**
+ * Pixels as signed words of full scale 2^exp. One pixel step is 1/256 of 2^8, so an 8-bit pixel needs a 9-bit word
+ * to be exact. Minus 128 it fits a full scale of 2^7, and 8 bits are enough. Minus the mean it can still reach ±255.
+ */
+export function pixelsToWords(p: Plane, bits: number, mode: Rounding, centre: Centre = 'none'): FixedSpectrum {
   const re = new Float64Array(p.data.length);
-  for (let i = 0; i < re.length; i++) re[i] = Math.min(2 ** (bits - 1) - 1, shiftRound(p.data[i], 9 - bits, mode));
-  return { w: p.w, h: p.h, re, im: new Float64Array(re.length), bits, exp: 8, shifts: [], saturated: 0 };
+  const exp = centre === 'mid' ? 7 : 8;
+  const minus = centreValue(p, centre);
+  for (let i = 0; i < re.length; i++) re[i] = Math.min(2 ** (bits - 1) - 1, shiftRound(p.data[i] - minus, exp + 1 - bits, mode));
+  return { w: p.w, h: p.h, re, im: new Float64Array(re.length), bits, exp, shifts: [], saturated: 0 };
+}
+
+/**
+ * Add a constant to the real part. The sum is exact and rounded once, into a word with room for a pixel:
+ * full scale 2^8, or the scale the values already have if that is larger.
+ */
+export function addConstant(s: FixedSpectrum, value: number, mode: Rounding): FixedSpectrum {
+  const { bits } = s;
+  const exp = Math.max(8, s.exp);
+  const top = 2 ** (bits - 1);
+  const add = value * 2 ** (bits - 1 - exp);
+  // The whole steps stay outside the rounding, so that a tiny s.exp cannot push the sum past 53 bits.
+  const whole = Math.floor(add);
+  const part = add - whole;
+  const scale = 2 ** (s.exp - exp);
+  let saturated = 0;
+  const re = s.re.map((v) => {
+    const t = v * scale + part;
+    let r = Math.floor(t);
+    const rest = t - r;
+    r += whole;
+    if (mode !== 'truncate' && (rest > 0.5 || (rest === 0.5 && (mode === 'nearest' || r % 2 !== 0)))) r++;
+    if (r < top && r >= -top) return r;
+    saturated++;
+    return r < 0 ? -top : top - 1;
+  });
+  return { ...s, re, exp, saturated: s.saturated + saturated };
 }
 
 /** Twiddles use 2 integer bits including the sign, so that 1 and -1 are exact. */
@@ -160,9 +202,10 @@ export const twiddleFrac = (bits: number) => bits - 2;
  * half:  shift by 1 in every forward stage. Safe for any input, and costs one bit per stage.
  * block: shift by just enough for the largest value in the frame.
  * none:  never shift. Overflow clips.
- * The inverse of a scaled spectrum needs no shift, except in block mode.
+ * The inverse of a scaled spectrum needs no shift, except in block mode. `room` adds one in its first stage, for a
+ * filter that can make values grow (see `needsRoom`). Block mode ignores it.
  */
-export function fixedTransform(s: FixedSpectrum, inverse: boolean, scaling: Scaling, mode: Rounding): FixedSpectrum {
+export function fixedTransform(s: FixedSpectrum, inverse: boolean, scaling: Scaling, mode: Rounding, room = false): FixedSpectrum {
   const { w, h, bits } = s;
   if (!isPowerOfTwo(w) || !isPowerOfTwo(h)) throw new Error(`The FFT needs power-of-two sides, not ${w} × ${h}`);
   const re = s.re.slice();
@@ -179,7 +222,7 @@ export function fixedTransform(s: FixedSpectrum, inverse: boolean, scaling: Scal
     const sin = t.sin.map((v) => encode(v, tf));
     for (let l = 0; l < lines; l++) bitReverse(re, im, l * lineStep, step, n);
     for (let len = 2; len <= n; len *= 2) {
-      let shift = scaling === 'half' && !inverse ? 1 : 0;
+      let shift = (scaling === 'half' && !inverse) || (room && shifts.length === 0) ? 1 : 0;
       if (scaling === 'block') {
         let max = 0;
         for (let i = 0; i < re.length; i++) {
@@ -237,6 +280,18 @@ export function fixedTransform(s: FixedSpectrum, inverse: boolean, scaling: Scal
   pass(h, w, 1, w);
   const exp = s.exp + shifts.reduce((a, b) => a + b, 0) - (inverse ? Math.log2(w * h) : 0);
   return { w, h, re, im, bits, exp, shifts, saturated: s.saturated + saturated };
+}
+
+/**
+ * Pixels minus 128 fill their word, so a filter that overshoots would clip in an inverse without shifts.
+ * Every value inside that inverse is an average of output values, so the output's largest value is the only limit,
+ * and the sum of |impulse response| gives it for any image. An overshoot below one grey level may clip.
+ */
+export function needsRoom(gain: Float64Array, w: number, h: number): boolean {
+  const { re, im } = ifft2({ w, h, re: gain, im: new Float64Array(gain.length) });
+  let growth = 0;
+  for (let i = 0; i < re.length; i++) growth += Math.sqrt(re[i] ** 2 + im[i] ** 2);
+  return 128 * growth > 129;
 }
 
 /** Multiply by a real gain in [0, 1], stored in the twiddle format. */

@@ -1,7 +1,7 @@
 import { convolve } from './convolve.ts';
 import { type EdgeOptions, fixedEdges, floatEdges } from './edges.ts';
 import { type FilterKind, type FilterShape, type Spectrum, fft2, ifft2, radialFilter } from './fft.ts';
-import { type FixedSpectrum, MAX_BITS, MIN_BITS, type Rounding, type Scaling, applyGain, fixedConvolve, fixedTransform, pixels, pixelsToWords, spectrumScale, toReal } from './fixed.ts';
+import { type FixedSpectrum, MAX_BITS, MIN_BITS, type Centre, type Rounding, type Scaling, addConstant, applyGain, centreValue, fixedConvolve, fixedTransform, needsRoom, pixels, pixelsToWords, spectrumScale, toReal } from './fixed.ts';
 import type { Kernel } from './kernels.ts';
 import { compare, compareEdges } from './metrics.ts';
 import { type Border, type Plane, plane, toBytes } from './plane.ts';
@@ -14,6 +14,7 @@ export interface Settings {
   edges: Omit<EdgeOptions, 'border'>;
   filter: { kind: FilterKind; shape: FilterShape; cutoff: number; width: number };
   scaling: Scaling;
+  centre: Centre;
   /** Give edges and Fourier the convolved image, rounded to 8 bits, instead of the original. */
   chain: boolean;
 }
@@ -58,11 +59,14 @@ function floatFourier(input: Plane, s: Settings) {
 }
 
 function fixedFourier(input: Plane, gain: Float64Array, s: Settings) {
-  const words = pixelsToWords(input, s.bits, s.rounding);
+  const words = pixelsToWords(input, s.bits, s.rounding, s.centre);
   const fixedSpectrum = fixedTransform(words, false, s.scaling, s.rounding);
   const filtered = s.filter.kind === 'none' ? fixedSpectrum : applyGain(fixedSpectrum, gain, s.rounding);
-  const back: FixedSpectrum = fixedTransform(filtered, true, s.scaling, s.rounding);
-  return { fixedSpectrum, back, fixed: real(back, spectrumScale(back)), saturated: back.saturated };
+  const back: FixedSpectrum = fixedTransform(filtered, true, s.scaling, s.rounding, s.centre === 'mid' && s.scaling !== 'block' && needsRoom(gain, input.w, input.h));
+  // The filter would have multiplied the constant by its gain at zero frequency, which is always 0 or 1.
+  const centre = centreValue(input, s.centre);
+  const out = centre * gain[0] === 0 ? back : addConstant(back, centre * gain[0], s.rounding);
+  return { fixedSpectrum, back, out, centre, fixed: real(out, spectrumScale(out)), saturated: out.saturated };
 }
 
 export function runFourier(img: Plane, s: Settings) {
@@ -81,6 +85,16 @@ export interface SweepRow {
   /** Canny pixels that differ, out of those found by either path. */
   edgesDiffer: number;
   edgesTotal: number;
+}
+
+/** PSNR of the filtered image against floating point, for any word length and scaling. */
+export function fourierSweeper(img: Plane, s: Settings): (bits: number, scaling: Scaling) => number {
+  const input = stageInputs(img, s);
+  const { gain, float } = floatFourier(input.float, s);
+  return (bits, scaling) => {
+    const at = { ...s, bits, scaling };
+    return compare(float, fixedFourier(s.chain ? stageInputs(img, at).fixed : img, gain, at).fixed).psnr;
+  };
 }
 
 /** PSNR of every stage against floating point, one word length per call. The float side is computed once. */
@@ -112,7 +126,7 @@ export function sweeper(img: Plane, s: Settings): (bits: number) => SweepRow {
 export const SWEEP_BITS = Array.from({ length: MAX_BITS - MIN_BITS + 1 }, (_, i) => MIN_BITS + i);
 
 /** Shortest word from which every longer one also reaches `target` dB, or null. */
-export function bitsFor(rows: SweepRow[], key: 'conv' | 'gradient' | 'fftBlock' | 'fftHalf', target: number): number | null {
+export function bitsFor<K extends 'conv' | 'gradient' | 'fftBlock' | 'fftHalf'>(rows: ({ bits: number } & Record<K, number>)[], key: K, target: number): number | null {
   let found: number | null = null;
   for (let i = rows.length - 1; i >= 0 && rows[i][key] >= target; i--) found = rows[i].bits;
   return found;

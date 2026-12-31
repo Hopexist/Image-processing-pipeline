@@ -65,7 +65,7 @@ def reverse_bits(i: int, width: int) -> int:
     return int(format(i, f"0{width}b")[::-1], 2) if width else 0
 
 
-def fixed_fft2(re, im, bits, inverse, scaling, mode):
+def fixed_fft2(re, im, bits, inverse, scaling, mode, room=False):
     """Radix-2 decimation in time over nested lists, rows and then columns."""
     tf = bits - 2
     top = 2 ** (bits - 1)
@@ -78,7 +78,7 @@ def fixed_fft2(re, im, bits, inverse, scaling, mode):
         im = [[row[reverse_bits(i, width)] for i in range(n)] for row in im]
         size = 2
         while size <= n:
-            shift = 1 if scaling == "half" and not inverse else 0
+            shift = 1 if (scaling == "half" and not inverse) or (room and not shifts) else 0
             if scaling == "block":
                 peak = max(abs(v) for part in (re, im) for row in part for v in row)
                 shift = max(-tf, math.ceil(math.log2(peak * (1 + math.sqrt(2)) / (top - 2)))) if peak else 0
@@ -145,6 +145,49 @@ for name in ("camera", "coins", "brick"):
     edges = cv2.Canny(gx, gy, 60, 150, L2gradient=True).ravel() > 0
     runs = np.flatnonzero(np.diff(np.concatenate([[False], edges, [False]]).astype(int)))
     ref["canny"].append({"image": name, "low": 60, "high": 150, "count": int(edges.sum()), "runs": runs.tolist()})
+
+
+# Everything below was added later. It has its own generator, so that the cases above keep their values.
+rng = np.random.default_rng(2027)
+
+
+def gauss_gain(w, h, cutoff, high):
+    fy, fx = np.meshgrid(np.fft.fftfreq(h), np.fft.fftfreq(w), indexing="ij")
+    low = np.exp(-np.log(2) / 2 * (fx**2 + fy**2) / cutoff**2)
+    return 1 - low if high else low
+
+
+def fixed_fourier(field, bits, scaling, mode, centre, gain):
+    """Subtract a constant, transform, filter, transform back, add the constant again."""
+    h, w = field.shape
+    pixels = [int(v) for v in field.ravel()]
+    minus = {"none": 0, "mid": 128, "mean": rnd(Fraction(sum(pixels), len(pixels)), "nearest")}[centre]
+    exp = 7 if centre == "mid" else 8
+    top = 2 ** (bits - 1)
+    words = [[min(top - 1, rnd((int(v) - minus) * pow2(bits - 1 - exp), mode)) for v in row] for row in field]
+    re, im, s1 = fixed_fft2(words, [[0] * w for _ in range(h)], bits, False, scaling, mode)
+    g = [[encode(float(v), bits - 2) for v in row] for row in gain]
+    re, im = ([[rnd(Fraction(v * k) / pow2(bits - 2), mode) for v, k in zip(a, b)] for a, b in zip(part, g)] for part in (re, im))
+    room = centre == "mid" and scaling != "block" and 128 * np.abs(np.fft.ifft2(gain)).sum() > 129
+    re, im, s2 = fixed_fft2(re, im, bits, True, scaling, mode, room)
+    exp += sum(s1) + sum(s2) - int(math.log2(w * h))
+    add = minus * round(float(gain[0, 0]))
+    if add:
+        wide = max(8, exp)
+        re = [[clip(rnd(v * pow2(exp - wide) + add * pow2(bits - 1 - wide), mode), bits) for v in row] for row in re]
+        exp = wide
+    return {"out": flat(re), "exp": exp}
+
+
+bright = np.clip(rng.normal(170, 40, (8, 16)).round(), 0, 255)
+ref["fourier"] = {"w": 16, "h": 8, "data": flat(bright), "cutoff": {"low": 0.1, "high": 0.2}, "cases": []}
+for bits in (6, 8, 9, 13, 24):
+    for mode in ("nearest", "truncate", "even"):
+        for scaling in ("half", "block", "none"):
+            for centre in ("none", "mid", "mean"):
+                for kind in ("low", "high"):
+                    got = fixed_fourier(bright, bits, scaling, mode, centre, gauss_gain(16, 8, ref["fourier"]["cutoff"][kind], kind == "high"))
+                    ref["fourier"]["cases"].append({"bits": bits, "mode": mode, "scaling": scaling, "centre": centre, "kind": kind, **got})
 
 path = ROOT / "tests/unit/reference.json"
 path.write_text(json.dumps(ref, separators=(",", ":")))

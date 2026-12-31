@@ -7,7 +7,9 @@ import { type FixedPlane, encodeKernel, fixedConvolve, fixedTransform, isqrt, pi
 import { testChart, zonePlate } from '../../src/engine/images.ts';
 import { FIXED_KERNELS, GRADIENTS, gaussian } from '../../src/engine/kernels.ts';
 import { compare } from '../../src/engine/metrics.ts';
+import { runFourier } from '../../src/engine/pipeline.ts';
 import { type Border, type Plane, borderIndex, plane } from '../../src/engine/plane.ts';
+import { DEFAULTS, settings } from '../../src/state.ts';
 import ref from './reference.json';
 
 const photo = (name: string): Plane => plane(256, 256, Float64Array.from(readFileSync(new URL(`../../public/images/${name}.gray`, import.meta.url))));
@@ -191,5 +193,35 @@ describe('fixed point', () => {
     const differ = a.verdict.reduce((n, v, i) => n + (v >= 3 !== b.verdict[i] >= 3 ? 1 : 0), 0);
     expect(differ).toBeLessThan(10);
     expect((b.code as FixedPlane).signed).toBe(false);
+  });
+});
+
+describe('Fourier path', () => {
+  const { w, h, data, cutoff, cases } = ref.fourier;
+  const p = plane(w, h, Float64Array.from(data));
+  const run = (c: { bits: number; mode: string; scaling: string; centre: string; kind: string }) =>
+    runFourier(p, settings({ ...DEFAULTS, bits: c.bits, rounding: c.mode as 'even', scaling: c.scaling as 'half', centre: c.centre as 'mean', filter: c.kind as 'low', cutoff: cutoff[c.kind as 'low'] }));
+
+  it.each(cases)('is bit-exact from pixels to pixels: $bits bits, $mode, $scaling, centre $centre, $kind pass', (c) => {
+    const { out } = run(c);
+    expect(out.exp).toBe(c.exp);
+    expect(worst(out.re, c.out)).toBe(0);
+  });
+
+  it('minus 128, loses less than a grey level to clipping, whatever the filter', () => {
+    const line = plane(64, 64);
+    for (let y = 0; y < 64; y++) line.data[y * 64 + 20] = 255; // overshoots in the row stages already
+    for (const p of [line, testChart(64)]) for (const filter of ['low', 'high', 'band'] as const) for (const shape of ['ideal', 'gauss', 'butter'] as const) {
+      const worstError = (centre: 'none' | 'mid') => runFourier(p, settings({ ...DEFAULTS, bits: 20, filter, shape, centre, cutoff: 0.05 })).error.max;
+      expect(worstError('mid')).toBeLessThan(worstError('none') + 1);
+    }
+  });
+
+  it('gives back a flat image exactly once its value is subtracted', () => {
+    const flat = plane(16, 16, new Float64Array(256).fill(77));
+    for (const scaling of ['half', 'block', 'none'] as const) {
+      const r = runFourier(flat, settings({ ...DEFAULTS, bits: 9, scaling, centre: 'mean' }));
+      expect(r.fixed.data.every((v) => v === 77)).toBe(true);
+    }
   });
 });

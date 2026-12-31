@@ -22,6 +22,7 @@ Settings: Gaussian blur with σ = 1, Sobel after a σ = 1.4 blur, and a forward 
 
 - **The FFT needs about twice the bits.** Its values can double at each of 16 stages, so a fixed word has to give up low bits to make room.
 - **Block scaling did not help as expected.** It shifts only when it must, but it has to keep headroom for the worst case. On four of the five images it ended up about 5 dB behind simply halving at every stage.
+- **Taking the average out first fixes that.** With the mean subtracted before the FFT and added back after it, block scaling reaches 50 dB with 11 to 14 bits instead of 16 or 17. Halving does not gain from it, because it shifts by the same amount whatever the numbers are.
 - **Edges move before the gradient looks wrong.** Canny makes yes-or-no decisions. On the camera image at 10 bits the gradient is at 66 dB, yet 202 of 3318 edge pixels differ.
 
 ![The Precision tool: PSNR against word length for all four measurements](docs/images/precision.png)
@@ -41,7 +42,7 @@ Your own images stay in the browser. They are cropped to a square, scaled to 256
 
 - **Convolution:** pick or edit a kernel, and see the pixels, the integer coefficients, the exact sum and the accumulator width it needs.
 - **Edges:** see where the two versions disagree, and why each pixel was kept or dropped.
-- **Fourier:** filter by frequency, and see how many bits each FFT stage shifts out.
+- **Fourier:** filter by frequency, choose how the FFT makes room and what to subtract first, and see how many bits each FFT stage shifts out.
 - **Precision:** sweep every word length for your own kernel, filter and image.
 
 Drag the row of bits to change the word length. Click an image, or use the arrow keys, to inspect a pixel. The link in the address bar keeps your settings.
@@ -59,7 +60,7 @@ The reference values come from code that shares nothing with the engine:
 | Convolution, 4 border modes | SciPy | within 1e-10 |
 | 2-D FFT | NumPy | within 1e-9 |
 | Canny on three photographs | OpenCV | every pixel |
-| Fixed-point convolution and FFT, 3 rounding modes | a second version on Python's exact integers | every bit |
+| Fixed-point convolution, FFT and the whole Fourier path, 3 rounding modes | a second version on Python's exact integers | every bit |
 
 Convolution is also compared with multiplication in the Fourier domain. Browser tests cover both a desktop and a phone, with an accessibility check on each tool in both themes.
 

@@ -1,35 +1,66 @@
 /** Measure every stage at every word length on every image. Writes results/*.csv. Run: npm run results */
 import { readFileSync, writeFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import type { Centre, Scaling } from '../src/engine/fixed.ts';
 import { testChart, zonePlate } from '../src/engine/images.ts';
-import { type SweepRow, SWEEP_BITS, bitsFor, sweeper } from '../src/engine/pipeline.ts';
+import { SWEEP_BITS, type SweepRow, bitsFor, fourierSweeper, sweeper } from '../src/engine/pipeline.ts';
 import { plane } from '../src/engine/plane.ts';
 import { DEFAULTS, type State, settings } from '../src/state.ts';
 
 const IMAGES = ['camera', 'coins', 'brick', 'chart', 'zone'];
+const FILTERS = ['low', 'high'] as const;
+const CENTRES: Centre[] = ['none', 'mid', 'mean'];
+const SCALINGS: Scaling[] = ['half', 'block'];
 const load = (name: string) => name === 'chart' ? testChart() : name === 'zone' ? zonePlate()
   : plane(256, 256, Float64Array.from(readFileSync(new URL(`../public/images/${name}.gray`, import.meta.url))));
 
+/** Each task runs in a worker, by name, and returns plain data. */
+const tasks = {
+  words: ({ image }: { image: string }): SweepRow[] => SWEEP_BITS.map(sweeper(load(image), settings(DEFAULTS))),
+  /** One list of PSNR by word length for each scaling. */
+  fourier: ({ image, ...patch }: { image: string } & Partial<State>): number[][] => {
+    const run = fourierSweeper(load(image), settings({ ...DEFAULTS, ...patch, image: DEFAULTS.image }));
+    return SCALINGS.map((scaling) => SWEEP_BITS.map((bits) => run(bits, scaling)));
+  },
+};
+type Tasks = typeof tasks;
+
 if (!isMainThread) {
-  const { image, filter } = workerData as { image: string; filter: State['filter'] };
-  const run = sweeper(load(image), settings({ ...DEFAULTS, filter }));
-  parentPort!.postMessage(SWEEP_BITS.map(run));
+  parentPort!.on('message', ({ name, input }: { name: keyof Tasks; input: never }) => parentPort!.postMessage(tasks[name](input)));
 } else {
-  const sweep = (image: string, filter: State['filter']) => new Promise<SweepRow[]>((done, fail) => {
-    new Worker(new URL(import.meta.url), { workerData: { image, filter } }).once('message', done).once('error', fail);
-  });
+  const idle = Array.from({ length: availableParallelism() }, () => new Worker(new URL(import.meta.url), { workerData }));
+  const all = [...idle];
+  const queue: (() => void)[] = [];
+  const run = async <K extends keyof Tasks>(name: K, input: Parameters<Tasks[K]>[0]): Promise<ReturnType<Tasks[K]>> => {
+    if (!idle.length) await new Promise<void>((go) => queue.push(go));
+    const worker = idle.pop()!;
+    const out = await new Promise<ReturnType<Tasks[K]>>((done, fail) => {
+      worker.removeAllListeners().once('message', done).once('error', fail);
+      worker.postMessage({ name, input });
+    });
+    idle.push(worker);
+    queue.shift()?.();
+    return out;
+  };
   const f = (v: number) => (Number.isFinite(v) ? v.toFixed(2) : 'exact');
-  const all = await Promise.all(IMAGES.flatMap((image) => (['low', 'high'] as const).map(async (filter) => ({ image, filter, rows: await sweep(image, filter) }))));
-  const words = ['image,bits,conv_psnr_db,gradient_psnr_db,edge_pixels_differ,edge_pixels_total'];
-  const fft = ['image,filter,bits,fft_half_psnr_db,fft_block_psnr_db'];
-  for (const { image, filter, rows } of all) {
-    for (const r of rows) {
-      if (filter === 'low') words.push([image, r.bits, f(r.conv), f(r.gradient), r.edgesDiffer, r.edgesTotal].join(','));
-      fft.push([image, filter, r.bits, f(r.fftHalf), f(r.fftBlock)].join(','));
-    }
-    const need = (k: 'conv' | 'gradient' | 'fftBlock' | 'fftHalf') => bitsFor(rows, k, 50);
-    console.log(image.padEnd(7), filter.padEnd(5), 'bits for 50 dB: convolution', need('conv'), '| gradient', need('gradient'), '| FFT half', need('fftHalf'), '| FFT block', need('fftBlock'));
+  const write = (file: string, lines: string[]) => writeFileSync(new URL(`../results/${file}`, import.meta.url), lines.join('\n') + '\n');
+  /** Shortest word that reaches 50 dB, given a PSNR per word length. */
+  const need = (psnr: number[]) => bitsFor(SWEEP_BITS.map((bits, i) => ({ bits, fftHalf: psnr[i] })), 'fftHalf', 50);
+
+  const [sweeps, fouriers] = await Promise.all([
+    Promise.all(IMAGES.map((image) => run('words', { image }))),
+    Promise.all(IMAGES.flatMap((image) => FILTERS.flatMap((filter) => CENTRES.map(async (centre) => ({ image, filter, centre, psnr: await run('fourier', { image: image as State['image'], filter, centre }) }))))),
+  ]);
+  for (const w of all) void w.terminate();
+
+  write('word-length.csv', ['image,bits,conv_psnr_db,gradient_psnr_db,edge_pixels_differ,edge_pixels_total',
+    ...IMAGES.flatMap((image, i) => sweeps[i].map((r) => [image, r.bits, f(r.conv), f(r.gradient), r.edgesDiffer, r.edgesTotal].join(',')))]);
+  IMAGES.forEach((image, i) => console.log(image.padEnd(7), 'bits for 50 dB: convolution', bitsFor(sweeps[i], 'conv', 50), '| gradient', bitsFor(sweeps[i], 'gradient', 50)));
+
+  write('fft-scaling.csv', ['image,filter,subtract,bits,fft_half_psnr_db,fft_block_psnr_db',
+    ...fouriers.flatMap(({ image, filter, centre, psnr }) => SWEEP_BITS.map((bits, b) => [image, filter, centre, bits, ...psnr.map((p) => f(p[b]))].join(',')))]);
+  for (const { image, filter, centre, psnr } of fouriers) {
+    console.log(image.padEnd(7), filter.padEnd(5), centre.padEnd(5), ...SCALINGS.map((s, i) => `| ${s} ${String(need(psnr[i])).padEnd(2)} bits, ${f(psnr[i][10])} dB at 16`));
   }
-  writeFileSync(new URL('../results/word-length.csv', import.meta.url), words.join('\n') + '\n');
-  writeFileSync(new URL('../results/fft-scaling.csv', import.meta.url), fft.join('\n') + '\n');
 }

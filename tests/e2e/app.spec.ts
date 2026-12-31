@@ -63,6 +63,16 @@ test('an FFT without scaling reports its overflow', async ({ page }) => {
   await expect(verdict(page)).not.toContainText('Overflow');
 });
 
+test('subtracting the mean helps block scaling, and stays in the link', async ({ page }) => {
+  await page.goto('/#tab=fourier&bits=12&scaling=block');
+  const psnr = async () => Number(/PSNR (−?[\d.]+)/.exec((await verdict(page).textContent())!)![1]);
+  await expect(verdict(page)).toContainText('PSNR');
+  const before = await psnr();
+  await page.getByRole('radio', { name: 'The mean' }).check();
+  await expect.poll(psnr).toBeGreaterThan(before + 10);
+  await expect.poll(() => new URL(page.url()).hash).toContain('centre=mean');
+});
+
 test('the precision sweep finishes, and is kept when you come back', async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto('/#tab=precision');

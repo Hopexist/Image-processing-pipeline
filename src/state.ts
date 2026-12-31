@@ -1,5 +1,5 @@
 import type { FilterKind, FilterShape } from './engine/fft.ts';
-import { MAX_BITS, MIN_BITS, type Rounding, type Scaling } from './engine/fixed.ts';
+import { MAX_BITS, MIN_BITS, type Centre, type Rounding, type Scaling } from './engine/fixed.ts';
 import { FIXED_KERNELS, type GradientId, type Kernel, type KernelId, gaussian } from './engine/kernels.ts';
 import type { Settings } from './engine/pipeline.ts';
 import type { Border } from './engine/plane.ts';
@@ -28,6 +28,8 @@ export interface State {
   cutoff: number;
   width: number;
   scaling: Scaling;
+  /** Subtracted before the FFT and added back after it. */
+  centre: Centre;
   chain: number;
   /** Inspected pixel. */
   x: number;
@@ -41,7 +43,7 @@ export const DEFAULTS: State = {
   tab: 'conv', image: 'camera', bits: 10, rounding: 'nearest', border: 'mirror',
   kernel: 'gauss', sigma: 1, custom: '0 -1 0 -1 5 -1 0 -1 0',
   gradient: 'sobel', smooth: 1.4, low: 3, high: 8, edgeView: 'edges',
-  filter: 'low', shape: 'gauss', cutoff: 0.12, width: 0.08, scaling: 'half',
+  filter: 'low', shape: 'gauss', cutoff: 0.12, width: 0.08, scaling: 'half', centre: 'none',
   chain: 0, x: 75, y: 54, u: 140, v: 120,
 };
 
@@ -56,6 +58,7 @@ const CHOICES: { [K in keyof State]?: readonly State[K][] } = {
   filter: ['none', 'low', 'high', 'band'],
   shape: ['ideal', 'gauss', 'butter'],
   scaling: ['half', 'block', 'none'],
+  centre: ['none', 'mid', 'mean'],
   chain: [0, 1],
 };
 
@@ -108,7 +111,7 @@ export const settings = (s: State): Settings => ({
   bits: s.bits, rounding: s.rounding, border: s.border, kernel: kernelOf(s),
   edges: { gradient: s.gradient, sigma: s.smooth, low: s.low, high: s.high },
   filter: { kind: s.filter, shape: s.shape, cutoff: s.cutoff, width: s.width },
-  scaling: s.scaling, chain: s.chain === 1,
+  scaling: s.scaling, centre: s.centre, chain: s.chain === 1,
 });
 
 export class Store {
