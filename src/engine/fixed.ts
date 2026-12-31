@@ -63,9 +63,9 @@ export function toReal(p: FixedPlane): Plane {
 }
 
 /** Bits to the left of the binary point (without the sign) that hold any magnitude up to v. */
-export const integerBits = (v: number) => (v <= 0 ? 0 : Math.max(0, Math.ceil(Math.log2(v + 1e-9))));
+const integerBits = (v: number) => (v <= 0 ? 0 : Math.max(0, Math.ceil(Math.log2(v + 1e-9))));
 
-export interface CoefficientCode {
+interface CoefficientCode {
   c: number[];
   frac: number;
   /** Fraction bits at the time of rounding, before zeros shared by all codes were dropped. */

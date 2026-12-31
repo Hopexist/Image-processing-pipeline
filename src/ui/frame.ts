@@ -3,7 +3,7 @@ import { SIDE } from '../engine/images.ts';
 import { h } from './dom.ts';
 
 /** Colour of one pixel, packed the way canvas memory holds it: red in the lowest byte, then green, blue and alpha. */
-export type Paint = (i: number) => number;
+type Paint = (i: number) => number;
 
 const pack = (r: number, g: number, b: number) => (0xff000000 | (Math.round(b) << 16) | (Math.round(g) << 8) | Math.round(r)) >>> 0;
 const GREYS = Uint32Array.from({ length: 256 }, (_, v) => pack(v, v, v));
@@ -59,7 +59,7 @@ export function edgePaint(float: Uint8Array, fixed: Uint8Array): Paint {
 
 const newCanvas = () => h('canvas', { width: SIDE, height: SIDE, 'aria-hidden': 'true' });
 
-export interface FrameOptions {
+interface FrameOptions {
   label: string;
   onpick: (x: number, y: number) => void;
   /** Two layers with a divider: floating point on the left, fixed point on the right. */

@@ -41,4 +41,7 @@ export function fmt(v: number, digits = 3): string {
   return s.replace('-', '−');
 }
 
+/** A whole number with every digit and a true minus sign. */
+export const whole = (v: number) => String(v).replace('-', '−');
+
 export const withUnit = (v: number, unit: string) => (Number.isFinite(v) ? `${fmt(v)}${unit === '°' ? '' : ' '}${unit}` : fmt(v));

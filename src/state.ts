@@ -5,7 +5,7 @@ import { FIXED_KERNELS, type GradientId, type Kernel, type KernelId, gaussian } 
 import type { Settings } from './engine/pipeline.ts';
 import type { Border } from './engine/plane.ts';
 
-export type TabId = 'conv' | 'edges' | 'fourier' | 'precision';
+type TabId = 'conv' | 'edges' | 'fourier' | 'precision';
 export type ImageId = 'camera' | 'coins' | 'brick' | 'chart' | 'zone' | 'upload';
 
 /** Flat and primitive, so that it fits in a link. */

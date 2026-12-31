@@ -4,7 +4,7 @@ import { GRADIENTS, type GradientId, gaussian } from './kernels.ts';
 import { type Border, type Plane, plane } from './plane.ts';
 
 /** Why Canny kept or dropped a pixel. Kept pixels are 3 and 4. */
-export const VERDICT = { faint: 0, notPeak: 1, unlinked: 2, linked: 3, strong: 4 } as const;
+const VERDICT = { faint: 0, notPeak: 1, unlinked: 2, linked: 3, strong: 4 } as const;
 export type Verdict = (typeof VERDICT)[keyof typeof VERDICT];
 
 export const TAN_22_5 = Math.SQRT2 - 1;

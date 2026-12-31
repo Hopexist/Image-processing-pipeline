@@ -24,7 +24,7 @@ export interface Settings {
   chain: boolean;
 }
 
-export interface ConvolutionRun extends FixedConvolution {
+interface ConvolutionRun extends FixedConvolution {
   /** The pass along the rows, when the kernel is split. The rest of the fields then describe the pass down the columns. */
   first: FixedConvolution | null;
   /** The two kernels, when it is split. */

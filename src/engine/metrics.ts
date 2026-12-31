@@ -27,7 +27,7 @@ export function compare(reference: Plane, test: Plane): ErrorStats {
   return { rms, max, mean: sum / n, psnr: toPsnr(rms * rms) };
 }
 
-export interface EdgeAgreement {
+interface EdgeAgreement {
   both: number;
   onlyFloat: number;
   onlyFixed: number;

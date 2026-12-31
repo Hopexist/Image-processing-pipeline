@@ -4,7 +4,7 @@ import { spectrumScale } from '../engine/fixed.ts';
 import type { runFourier } from '../engine/pipeline.ts';
 import type { Plane } from '../engine/plane.ts';
 import type { Store } from '../state.ts';
-import { fmt, h, withUnit } from '../ui/dom.ts';
+import { fmt, h, whole, withUnit } from '../ui/dom.ts';
 import { exportField } from '../ui/export.ts';
 import { coefField, segmented, select, slider, toggle } from '../ui/fields.ts';
 import { Frame, errorPaint, greyPaint, paint } from '../ui/frame.ts';
@@ -86,7 +86,7 @@ export function fourierView(store: Store, image: () => Plane): View<ReturnType<t
       const f = Math.hypot(fx, fy);
       const mag = (re: number, im: number, k: number) => fmt((Math.hypot(re, im) * k) / (n * n), 5);
       const i = y * n + x;
-      const stages = (shifts: number[]) => h('ol', { class: 'stages' }, ...shifts.map((s) => h('li', { class: s > 0 ? 'moved' : undefined }, String(s).replace('-', '−'))));
+      const stages = (shifts: number[]) => h('ol', { class: 'stages' }, ...shifts.map((s) => h('li', { class: s > 0 ? 'moved' : undefined }, whole(s))));
       detail.replaceChildren(
         h('div', {}, h('h2', {}, f === 0 ? 'Marked wave: the average brightness' : `Marked wave: repeats every ${withUnit(1 / f, 'px')}`),
           pairTable([

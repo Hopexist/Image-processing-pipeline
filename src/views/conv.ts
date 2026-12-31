@@ -4,7 +4,7 @@ import type { FixedConvolution } from '../engine/fixed.ts';
 import { factorise, isSigned, kernelSum, multiplications } from '../engine/kernels.ts';
 import { type Border, type Plane, borderIndex } from '../engine/plane.ts';
 import { type Store, kernelOf } from '../state.ts';
-import { fmt, h } from '../ui/dom.ts';
+import { fmt, h, whole } from '../ui/dom.ts';
 import { exportField } from '../ui/export.ts';
 import { type Field, coefField, segmented, select, slider, toggle } from '../ui/fields.ts';
 import { Frame, errorPaint, greyPaint, paint } from '../ui/frame.ts';
@@ -36,8 +36,12 @@ function kernelEditor(store: Store): Field {
     values[i] = text;
     store.set({ kernel: 'custom', custom: values.join(' ') });
   };
-  /** Short enough for a narrow box: .013 or 2e-5. */
-  const brief = (v: number) => (v !== 0 && Math.abs(v) < 0.001 ? v.toExponential(0) : String(Number(v.toPrecision(2)))).replace(/^(-?)0\./, '$1.');
+  /** Short enough for a narrow box: .013, 2e-5 or 1e3. */
+  const brief = (v: number) => {
+    const short = Number(v.toPrecision(2));
+    const long = v !== 0 && (Math.abs(short) < 0.001 || Math.abs(short) >= 1000);
+    return (long ? v.toExponential(0).replace('+', '') : String(short)).replace(/^(-?)0\./, '$1.');
+  };
   return {
     el: h('div', { class: 'field wide-field' }, h('div', { class: 'row' }, h('span', { class: 'label' }, 'Coefficients'), size), grid),
     sync(s) {
@@ -131,7 +135,7 @@ export function convView(store: Store, image: () => Plane): View<ReturnType<type
       const n = kernel.size;
       const half = (n - 1) / 2;
       const grey = (v: number) => h('span', { style: `background:rgb(${v} ${v} ${v});color:${v > 118 ? '#000' : '#fff'}` }, String(v));
-      const plain = (v: number) => h('span', {}, String(v).replace('-', '−'));
+      const plain = (v: number) => h('span', {}, whole(v));
       /** What a tap reads, `i` across and `j` down from the pixel. */
       const reads = (p: Plane, i: number, j: number) => {
         const sx = borderIndex(x + i, p.w, border);
@@ -164,9 +168,9 @@ export function convView(store: Store, image: () => Plane): View<ReturnType<type
           grids('Column of first results', line.map((j) => plain(reads(first.out, 0, j))), 'Column of the kernel, flipped, as integers', line.map((j) => meets(fixed.coef.c, 0, j))))
           : grids('Pixels under the kernel', all.map(([i, j]) => grey(reads(img, i, j))), 'Kernel, flipped, as integers', all.map(([i, j]) => meets(fixed.coef.c, i, j))),
         h('dl', { class: 'steps' },
-          ...(first ? [h('dt', {}, 'First pass, rounded'), h('dd', {}, String(first.out.data[at]), h('small', {}, ` in steps of ${fmt(2 ** -first.out.frac)}`))] : []),
-          h('dt', {}, first ? 'Exact sum of the second pass' : 'Exact sum of products'), h('dd', {}, `${fixed.sum.data[at]}`, h('small', {}, ` needs a ${fixed.accumulatorBits}-bit accumulator`)),
-          h('dt', {}, shift > 0 ? `Shift right ${shift} ${shift === 1 ? 'bit' : 'bits'} and round` : 'No shift needed'), h('dd', {}, `${code}`, h('small', {}, ` in steps of ${fmt(2 ** -fixed.out.frac)}`)),
+          ...(first ? [h('dt', {}, 'First pass, rounded'), h('dd', {}, whole(first.out.data[at]), h('small', {}, ` in steps of ${fmt(2 ** -first.out.frac)}`))] : []),
+          h('dt', {}, first ? 'Exact sum of the second pass' : 'Exact sum of products'), h('dd', {}, whole(fixed.sum.data[at]), h('small', {}, ` needs a ${fixed.accumulatorBits}-bit accumulator`)),
+          h('dt', {}, shift > 0 ? `Shift right ${shift} ${shift === 1 ? 'bit' : 'bits'} and round` : 'No shift needed'), h('dd', {}, whole(code), h('small', {}, ` in steps of ${fmt(2 ** -fixed.out.frac)}`)),
           h('dt', { class: 'is-fixed' }, 'Fixed point'), h('dd', {}, fmt(r.real.data[at], 7)),
           h('dt', { class: 'is-float' }, 'Floating point'), h('dd', {}, fmt(r.float.data[at], 7)),
           h('dt', {}, 'Coefficients add up to'), h('dd', {}, fmt(got, 5), h('small', {}, Math.abs(got - sum) < 1e-9 ? ' as designed' : fmt(got, 5) === fmt(sum, 5) ? `, off by ${fmt(got - sum)}` : ` instead of ${fmt(sum, 5)}`))));

@@ -1,7 +1,7 @@
 import { type LimitCell, MAP_BITS } from '../engine/pipeline.ts';
-import { fmt, h } from './dom.ts';
+import { fmt, h, whole } from './dom.ts';
 
-export type LimitKey = 'conv' | 'fft';
+type LimitKey = 'conv' | 'fft';
 const LAST = MAP_BITS[MAP_BITS.length - 1];
 const STEP = MAP_BITS[1] - MAP_BITS[0];
 
@@ -49,7 +49,7 @@ export class LimitMap {
     for (const c of MAP_BITS) for (const b of MAP_BITS) {
       const td = this.tds.get(`${b},${c}`)!;
       const v = this.cells.get(`${b},${c}`)?.[key];
-      td.textContent = v === undefined ? '' : Number.isFinite(v) ? String(Math.round(v)).replace('-', '−') : '∞';
+      td.textContent = v === undefined ? '' : Number.isFinite(v) ? whole(Math.round(v)) : '∞';
       td.style.setProperty('--level', v === undefined ? '0%' : `${Math.max(0, Math.min(1, v / 150)) * 55}%`);
       const here = limitedByCoef(b, c);
       const differs = (x: number, y: number) => here !== null && x <= LAST && y <= LAST && limitedByCoef(x, y) !== null && limitedByCoef(x, y) !== here;
@@ -58,6 +58,7 @@ export class LimitMap {
     this.el.dataset.kind = key;
     const g = this.gains(key, nb, nc);
     this.note.textContent = Number.isNaN(g.data + g.coef) ? 'Measuring the map.'
+      : Math.abs(g.data) < 0.05 && Math.abs(g.coef) < 0.05 ? `With ${nb}-bit data and ${nc}-bit coefficients, more bits change nothing, so neither sets a limit.`
       : `With ${nb}-bit data and ${nc}-bit coefficients, ${g.coef > g.data ? 'the coefficients' : 'the data'} set the limit: two more bits there gain ${fmt(Math.max(g.coef, g.data))} dB, and two more ${g.coef > g.data ? 'data' : 'coefficient'} bits ${this.change(Math.min(g.coef, g.data))}. Below and right of the thick line the coefficients set the limit, on the other side the data.`;
   }
 

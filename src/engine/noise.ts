@@ -52,7 +52,7 @@ export function gradientNoise(input: Plane, o: EdgeOptions, e: FixedEdges, mode:
   return (sum / 2 + spread(2 ** -e.code.frac, 'truncate')) / g.norm ** 2; // the integer square root always rounds down
 }
 
-export interface FourierRun {
+interface FourierRun {
   /** Float spectrum of the image, and the gain of the filter. */
   spectrum: Spectrum;
   gain: Float64Array;

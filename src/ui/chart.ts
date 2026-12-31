@@ -2,7 +2,7 @@ import type { SweepRow } from '../engine/pipeline.ts';
 import { MAX_BITS, MIN_BITS } from '../engine/fixed.ts';
 import { fmt, h, scroller, svg } from './dom.ts';
 
-export type SeriesKey = 'conv' | 'gradient' | 'fftHalf' | 'fftBlock' | 'fftGuard';
+type SeriesKey = 'conv' | 'gradient' | 'fftHalf' | 'fftBlock' | 'fftGuard';
 export const SERIES: { key: SeriesKey; name: string; cls: string }[] = [
   { key: 'conv', name: 'Convolution', cls: 's-conv' },
   { key: 'gradient', name: 'Edge gradient', cls: 's-grad' },
@@ -18,7 +18,7 @@ const [L, R, T, B] = [36 * K, 10 * K, 10, 44 * K];
 const [TOP_DB, LOW_DB] = [150, -20];
 const Y = (db: number) => T + ((TOP_DB - Math.max(LOW_DB, Math.min(TOP_DB, db))) / (TOP_DB - LOW_DB)) * (H - T - B);
 
-export const db = (v: number) => (Number.isFinite(v) ? `${fmt(v)} dB` : 'exact');
+const db = (v: number) => (Number.isFinite(v) ? `${fmt(v)} dB` : 'exact');
 
 /** PSNR against word length. The current word length is marked, and a click changes it. */
 export class SweepChart {
@@ -60,9 +60,9 @@ export class SweepChart {
     this.table = scroller('Results by word length', h('table', {}, h('thead', {}, h('tr', {}, ...['Bits', ...SERIES.map((s) => s.name), 'Edge pixels that differ'].map((t) => h('th', { scope: 'col' }, t)))), this.body));
   }
 
-  private predicted(row: SweepRow, key: SeriesKey, unit = '') {
+  private predicted(row: SweepRow, key: SeriesKey) {
     const v = row.predicted[key];
-    return v === null ? null : h('small', {}, `predicted ${fmt(v)}${unit}`);
+    return v === null ? null : h('small', {}, `predicted ${db(v)}`);
   }
 
   private x(bits: number) {
@@ -77,7 +77,7 @@ export class SweepChart {
     const x = this.x(row.bits);
     this.hover.setAttribute('x1', String(x));
     this.hover.setAttribute('x2', String(x));
-    this.tip.replaceChildren(h('strong', {}, `${row.bits} bits`), ...SERIES.map((s) => h('span', {}, h('i', { class: s.cls }), s.name, h('b', {}, db(row[s.key])), this.model && this.predicted(row, s.key, ' dB'))));
+    this.tip.replaceChildren(h('strong', {}, `${row.bits} bits`), ...SERIES.map((s) => h('span', {}, h('i', { class: s.cls }), s.name, h('b', {}, db(row[s.key])), this.model && this.predicted(row, s.key))));
     // Beside the line where it fits, and never past the edge of a narrow chart.
     const room = this.tip.offsetWidth;
     const left = x + 12 + room <= this.w ? x + 12 : x - 12 - room;

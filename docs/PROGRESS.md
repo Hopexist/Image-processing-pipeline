@@ -1,6 +1,30 @@
 # Progress
 
-Run started 2026-12-31 00:50 UTC on `claude/optimistic-edison-wa20k2`. It stops by 08:50 UTC.
+Run started 2026-12-31 00:50 UTC on `claude/optimistic-edison-wa20k2`. It ended at 02:18 UTC, with the backlog and the last passes done.
+
+## Summary
+
+**What works now.** All nine backlog items and the four last passes are done and pushed. New in the app: subtract 128 or the mean before the FFT, guard bits, a separate length for coefficients with a map of which word sets the limit, a predicted-noise line, kernels in two passes, gradients without a square root, and export as a C header or hex files. The tools compute in a worker, and the page works by keyboard, on a phone and with text at 200%.
+
+**How it was checked.** 877 unit tests and 104 browser tests pass; 4 are skipped because they need a mouse and keyboard or a touch screen. Fixed point matches a separate version on Python's exact integers bit for bit. Floating point is checked against SciPy, NumPy and OpenCV, and the exported header against a C program. No older reference value changed when new ones were added.
+
+| Measured | Before | After |
+|---|---|---|
+| FFT word for 50 dB, five images | 16 bits (halving), 16 or 17 (block scaling) | 10 to 13 (guard bits, mean removed) |
+| Multiplications per pixel, 7 × 7 Gaussian | 49 | 14, for 1.2 to 1.7 dB on four images; the test chart gains 1.1 |
+| Edge pixels on the test chart, floating point | 6222, some decided by rounding noise | 4800 |
+| Longest block of the page in one slider step, CPU slowed four times | 167, 277, 312 ms (Convolution, Edges, Fourier) | about 50, under 50, 53 ms |
+| Unit tests | 118 | 877 |
+
+**Not as hoped.** Fourier misses the 50 ms goal by a little. The noise model is about 7 dB too harsh for a 10-bit FFT on Camera. At 24 bits, 1519 edge pixels on the test chart still differ, because rounding breaks exact ties.
+
+**Unfinished.** Nothing from the backlog. The phone checks ran in an emulated Pixel 7 in Chromium, not on a real phone or in Safari.
+
+**Look at these decisions first**, all in `docs/PLAN.md`:
+
+1. Floating-point gradients are rounded to 2^-30 before Canny, so that ties follow the rule. This is the one change to the floating-point side.
+2. Plain halving, the square root and a single pass stay the defaults, although guard bits with the mean removed do better. The first screen still shows the problem, and old links keep their meaning.
+3. Filters that can overshoot now reserve headroom from their worst case. With plain halving, a sharp low-pass at 24 bits gains 46 dB on the test chart, and loses 1.6 dB at 16 bits.
 
 ## State at the start
 
@@ -26,9 +50,12 @@ Run started 2026-12-31 00:50 UTC on `claude/optimistic-edison-wa20k2`. It stops 
 
 9. **Accessibility and phone pass.** Body text ignored the reader's text size, and the parts that did grow were cut off. At 200% nothing is cut off or scrolls sideways now, on a desktop and a phone, in all four tools. The settings came after the detail in Tab order but before it on small screens; the page structure now matches. Both have browser tests.
 
-## Now: the last passes
+## Last passes
 
-One each on: the README from a clean clone, unusual input, keyboard and phone use, dead code.
+- **README from a clean clone.** `npm ci`, `npm run check`, the dev server, `npm run results` and the C example all work as written, and the results come out identical. Nothing to fix. The pictures in the README are new.
+- **Unusual input.** 80 new tests run flat, black, white, noisy and checkerboard images through extreme kernels, the edge path and the FFT at every word length. The numbers held. What failed was the text: large coefficients were cut off in their boxes, some minus signs were hyphens, and a kernel of zeros was told that the data set its limit.
+- **Keyboard and phone.** Every setting can be reached with Tab, except that a click on the map has two other controls that do the same. On a phone, a finger on the word or on a divider could not scroll the page, and touching the word at the start of a scroll changed it. Both are fixed and tested with real touch events. Sliders and kernel boxes are 44 px high there now.
+- **Dead code.** No unused file, style or function. Thirteen names were exported without need.
 
 ## Decisions
 

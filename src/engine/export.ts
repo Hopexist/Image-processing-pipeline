@@ -17,7 +17,7 @@ const ROUND: Record<Rounding, number> = { truncate: 0, nearest: 1, even: 2 };
 const BORDER: Record<Border, number> = { zero: 0, replicate: 1, mirror: 2, wrap: 3 };
 const rounding = (r: Rounding) => ({ name: 'round', value: ROUND[r], note: '0: down, 1: halves up, 2: halves to even' });
 /** Side of the piece of the image that serves as test vector. */
-export const PATCH = 32;
+const PATCH = 32;
 
 /** The kernel as it runs, on the 32 x 32 pixels around (x, y). */
 export function exportConvolution(img: Plane, s: Settings, x: number, y: number): Bundle {

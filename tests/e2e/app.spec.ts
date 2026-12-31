@@ -261,3 +261,61 @@ test('a download describes the settings on the page, even before their result is
   expect(text).toContain('Settings: bits=24');
   expect(text).toContain('#define CONV_BITS (24)');
 });
+
+test('extreme kernels stay readable', async ({ page }) => {
+  await page.goto(`/#kernel=custom&custom=${Array(49).fill('-999.5').join('+')}&bits=24`);
+  await expect(verdict(page)).toContainText('At 24 bits');
+  const box = page.getByLabel('Row 1, column 1', { exact: true });
+  await expect(box).toHaveValue('-1e3');
+  await expect(box).toHaveAttribute('title', '-999.5');
+  expect(await page.locator('.steps').textContent()).not.toMatch(/-\d/); // minus signs, not hyphens
+  // A kernel of zeros loses nothing at any length.
+  await page.goto(`/#tab=precision&model=1&kernel=custom&custom=${Array(9).fill('0').join('+')}`);
+  await expect(page.locator('.limits p')).toContainText('neither sets a limit', { timeout: 40_000 });
+  await expect(page.locator('.scroll tbody td').first()).toHaveText('exactpredicted exact');
+});
+
+test('on a phone a finger can scroll from anywhere, and every control is large enough', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'needs a touch screen');
+  await page.goto('/#split=1');
+  await expect(verdict(page)).toContainText('At 10 bits');
+  const cdp = await page.context().newCDPSession(page);
+  const swipe = async (selector: string, dx: number, dy: number) => {
+    const b = (await page.locator(selector).first().boundingBox())!;
+    const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', step = 0) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: x + dx * step, y: y + dy * step }] });
+    await touch('touchStart');
+    for (let i = 1; i <= 10; i++) await touch('touchMove', i / 10);
+    await touch('touchEnd');
+  };
+  const title = page.locator('.reg-title');
+  for (const selector of ['.wipe', '.strip']) {
+    await page.evaluate(() => scrollTo(0, 0));
+    await swipe(selector, 0, -200);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(100);
+  }
+  await expect(title).toContainText('10-bit word'); // a scroll is not a setting
+  await expect(page.locator('.wipe').first()).toHaveAttribute('aria-valuenow', '50');
+  await swipe('.strip', 100, 0);
+  await expect(title).toContainText(/(18|19|20)-bit word/);
+  const strip = page.locator('.strip');
+  await strip.tap({ position: { x: (await strip.boundingBox())!.width / 2 - 4, y: 20 } });
+  await expect(title).toContainText('12-bit word');
+  const low = await page.evaluate(() => [...document.querySelectorAll('button, select, input[type=range], input[type=text], .segmented label, .toggle, .upload, .strip')]
+    .filter((e) => e.getBoundingClientRect().height < 43.5).map((e) => e.outerHTML.slice(0, 80)));
+  expect(low).toEqual([]);
+});
+
+test('letting go over the word changes it only when the press began there', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'needs a mouse');
+  await page.goto('/');
+  await expect(verdict(page)).toContainText('At 10 bits');
+  const strip = (await page.locator('.strip').boundingBox())!;
+  const text = (await verdict(page).boundingBox())!;
+  await page.mouse.move(text.x + 50, text.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(strip.x + strip.width * 0.8, strip.y + 20, { steps: 4 });
+  await page.mouse.up();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(page.locator('.reg-title')).toContainText('10-bit word');
+});

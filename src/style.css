@@ -107,7 +107,7 @@ main { max-width: 1480px; margin: 0 auto; padding: 16px 24px 48px; }
 .view canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .view canvas + canvas { clip-path: inset(0 0 0 var(--split)); }
 .mark { position: absolute; width: 17px; height: 17px; margin: -8.5px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1.5px #000, inset 0 0 0 1.5px #000; pointer-events: none; }
-.wipe { position: absolute; top: 0; bottom: 0; left: var(--split); width: 28px; margin-left: -14px; cursor: ew-resize; touch-action: none; }
+.wipe { position: absolute; top: 0; bottom: 0; left: var(--split); width: 28px; margin-left: -14px; cursor: ew-resize; touch-action: pan-y; }
 .wipe::before { content: ''; position: absolute; top: 0; bottom: 0; left: 12px; width: 4px; background: linear-gradient(90deg, var(--float) 50%, var(--fixed) 50%); }
 .wipe i { position: absolute; bottom: 10px; left: 2px; width: 24px; height: 24px; border-radius: 50%; background: linear-gradient(90deg, var(--float) 50%, var(--fixed) 50%); border: 2px solid #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5); }
 figcaption { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0 10px; padding-top: 5px; font-size: 0.85rem; min-height: 1.9em; }
@@ -121,7 +121,7 @@ figcaption .bar ~ .what { flex-basis: 100%; }
 .reg-title strong { margin-right: 10px; font-stretch: 122%; font-weight: 640; }
 .reg-format { color: var(--muted); }
 /* 24 bits have to share one line, so their text grows with the reader's text size only as far as a cell allows. The line above has the same value as text. */
-.strip { container-type: inline-size; cursor: ew-resize; touch-action: none; user-select: none; -webkit-user-select: none; }
+.strip { container-type: inline-size; cursor: ew-resize; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .cells { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); }
 .cell { position: relative; display: grid; text-align: center; padding-right: 3px; }
 .cell b { display: grid; place-items: center; height: 40px; font-weight: 600; font-size: min(1.05rem, 2.6cqi); line-height: 1; border: 2px solid var(--line); background: var(--panel); }
@@ -309,7 +309,7 @@ input[type='checkbox'] { width: 18px; height: 18px; margin: 0; accent-color: var
   .actions { gap: 0; }
   .cell.point::before { width: 6px; height: 6px; top: 40px; left: -4px; }
   .quiet, .segmented span, select, .toggle, .export button { min-height: 44px; }
-  .kernel input { min-height: 40px; }
+  .kernel input, input[type='range'] { min-height: 44px; }
   .upload { display: inline-flex; align-items: center; min-height: 44px; }
   main { padding: 12px 14px 40px; }
   .frames { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }

@@ -50,11 +50,20 @@ export class Register {
       const box = this.strip.getBoundingClientRect();
       set(Math.ceil(((e.clientX - box.left) / box.width) * MAX_BITS));
     };
+    // A finger may be about to scroll the page, so it only counts once it moves sideways or lets go. A scroll cancels it instead.
+    let from: PointerEvent | null = null;
     this.strip.addEventListener('pointerdown', (e) => {
       this.strip.setPointerCapture(e.pointerId);
-      at(e);
+      from = e.pointerType === 'mouse' ? null : e;
+      if (!from) at(e);
     });
     this.strip.addEventListener('pointermove', (e) => {
+      if (!this.strip.hasPointerCapture(e.pointerId)) return;
+      if (from && Math.abs(e.clientX - from.clientX) <= Math.max(4, Math.abs(e.clientY - from.clientY))) return;
+      from = null;
+      at(e);
+    });
+    this.strip.addEventListener('pointerup', (e) => {
       if (this.strip.hasPointerCapture(e.pointerId)) at(e);
     });
     this.strip.addEventListener('keydown', (e) => {
