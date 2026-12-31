@@ -1,13 +1,15 @@
 import { convolve } from './convolve.ts';
 import { type EdgeOptions, fixedEdges, floatEdges } from './edges.ts';
 import { type FilterKind, type FilterShape, type Spectrum, fft2, ifft2, radialFilter } from './fft.ts';
-import { type FixedSpectrum, MAX_BITS, MIN_BITS, type Centre, type Rounding, type Scaling, addConstant, applyGain, centreValue, fixedConvolve, fixedTransform, isAdaptive, needsRoom, pixels, pixelsToWords, spectrumScale, toReal } from './fixed.ts';
+import { type FixedSpectrum, MAX_BITS, MIN_BITS, type Centre, type Rounding, type Scaling, addConstant, applyGain, centreValue, fixedConvolve, fixedTransform, isAdaptive, extraBits, pixels, pixelsToWords, spectrumScale, toReal, worstOutput } from './fixed.ts';
 import type { Kernel } from './kernels.ts';
 import { compare, compareEdges } from './metrics.ts';
 import { type Border, type Plane, plane, toBytes } from './plane.ts';
 
 export interface Settings {
   bits: number;
+  /** Word length of coefficients, twiddles and filter gains. Null follows `bits`. */
+  coefBits: number | null;
   rounding: Rounding;
   border: Border;
   kernel: Kernel;
@@ -19,9 +21,11 @@ export interface Settings {
   chain: boolean;
 }
 
+const fixedConv = (img: Plane, s: Settings) => fixedConvolve(pixels(img), s.kernel, s.bits, s.rounding, s.border, s.coefBits ?? s.bits);
+
 export function runConvolution(img: Plane, s: Settings) {
   const float = convolve(img, s.kernel, s.border);
-  const fixed = fixedConvolve(pixels(img), s.kernel, s.bits, s.rounding, s.border);
+  const fixed = fixedConv(img, s);
   const real = toReal(fixed.out);
   return { float, fixed, real, error: compare(float, real) };
 }
@@ -37,7 +41,7 @@ export function runEdges(img: Plane, s: Settings) {
   const input = stageInputs(img, s);
   const o = { ...s.edges, border: s.border };
   const float = floatEdges(input.float, o);
-  const fixed = fixedEdges(input.fixed, o, s.bits, s.rounding);
+  const fixed = fixedEdges(input.fixed, o, s.bits, s.rounding, s.coefBits ?? s.bits);
   return { float, fixed, error: compare(float.mag, fixed.mag), agreement: compareEdges(float.verdict, fixed.verdict) };
 }
 
@@ -55,24 +59,25 @@ function floatFourier(input: Plane, s: Settings) {
     kept.re[i] *= gain[i];
     kept.im[i] *= gain[i];
   }
-  return { gain, spectrum, float: real(ifft2(kept)) };
+  return { gain, worst: worstOutput(gain, input.w, input.h), spectrum, float: real(ifft2(kept)) };
 }
 
-function fixedFourier(input: Plane, gain: Float64Array, s: Settings) {
-  const words = pixelsToWords(input, s.bits, s.rounding, s.centre);
+function fixedFourier(input: Plane, { gain, worst }: Pick<ReturnType<typeof floatFourier>, 'gain' | 'worst'>, s: Settings) {
+  const words = pixelsToWords(input, s.bits, s.rounding, s.centre, s.coefBits ?? s.bits);
   const fixedSpectrum = fixedTransform(words, false, s.scaling, s.rounding);
   const filtered = s.filter.kind === 'none' ? fixedSpectrum : applyGain(fixedSpectrum, gain, s.rounding);
-  const back: FixedSpectrum = fixedTransform(filtered, true, s.scaling, s.rounding, s.centre === 'mid' && !isAdaptive(s.scaling) && needsRoom(gain, input.w, input.h));
+  const room = extraBits(s.centre === 'mid' ? worst.centred : worst.plain, words.exp);
+  const back: FixedSpectrum = fixedTransform(filtered, true, s.scaling, s.rounding, isAdaptive(s.scaling) ? 0 : room);
   // The filter would have multiplied the constant by its gain at zero frequency, which is always 0 or 1.
   const centre = centreValue(input, s.centre);
-  const out = centre * gain[0] === 0 ? back : addConstant(back, centre * gain[0], s.rounding);
+  const out = centre * gain[0] === 0 ? back : addConstant(back, centre * gain[0], s.rounding, 8 + extraBits(worst.plain, 8));
   return { fixedSpectrum, back, out, centre, fixed: real(out, spectrumScale(out)), saturated: out.saturated };
 }
 
 export function runFourier(img: Plane, s: Settings) {
   const input = stageInputs(img, s);
   const a = floatFourier(input.float, s);
-  const b = fixedFourier(input.fixed, a.gain, s);
+  const b = fixedFourier(input.fixed, a, s);
   return { ...a, ...b, error: compare(a.float, b.fixed) };
 }
 
@@ -89,12 +94,12 @@ export interface SweepRow {
 }
 
 /** PSNR of the filtered image against floating point, for any word length and scaling. */
-export function fourierSweeper(img: Plane, s: Settings): (bits: number, scaling: Scaling) => number {
+export function fourierSweeper(img: Plane, s: Settings): (bits: number, scaling: Scaling, coefBits?: number | null) => number {
   const input = stageInputs(img, s);
-  const { gain, float } = floatFourier(input.float, s);
-  return (bits, scaling) => {
-    const at = { ...s, bits, scaling };
-    return compare(float, fixedFourier(s.chain ? stageInputs(img, at).fixed : img, gain, at).fixed).psnr;
+  const float = floatFourier(input.float, s);
+  return (bits, scaling, coefBits = s.coefBits) => {
+    const at = { ...s, bits, scaling, coefBits };
+    return compare(float.float, fixedFourier(s.chain ? stageInputs(img, at).fixed : img, float, at).fixed).psnr;
   };
 }
 
@@ -107,11 +112,11 @@ export function sweeper(img: Plane, s: Settings): (bits: number) => SweepRow {
   const fourier = floatFourier(input, s);
   return (bits) => {
     const at = { ...s, bits };
-    const c = toReal(fixedConvolve(pixels(img), s.kernel, bits, s.rounding, s.border).out);
+    const c = toReal(fixedConv(img, at).out);
     const given = s.chain ? toBytes(c) : img;
-    const e = fixedEdges(given, o, bits, s.rounding);
+    const e = fixedEdges(given, o, bits, s.rounding, s.coefBits ?? bits);
     const { both, onlyFloat, onlyFixed } = compareEdges(edges.verdict, e.verdict);
-    const fft = (scaling: Scaling) => compare(fourier.float, fixedFourier(given, fourier.gain, { ...at, scaling }).fixed).psnr;
+    const fft = (scaling: Scaling) => compare(fourier.float, fixedFourier(given, fourier, { ...at, scaling }).fixed).psnr;
     return {
       bits,
       conv: compare(conv, c).psnr,
@@ -124,6 +129,29 @@ export function sweeper(img: Plane, s: Settings): (bits: number) => SweepRow {
     };
   };
 }
+
+export interface LimitCell {
+  bits: number;
+  coef: number;
+  /** PSNR. */
+  conv: number;
+  fft: number;
+}
+
+/** PSNR of the convolution and of the FFT for any pair of data and coefficient lengths. */
+export function limiter(img: Plane, s: Settings): (bits: number, coef: number) => LimitCell {
+  const float = convolve(img, s.kernel, s.border);
+  const fft = fourierSweeper(img, s);
+  return (bits, coef) => ({
+    bits,
+    coef,
+    conv: compare(float, toReal(fixedConv(img, { ...s, bits, coefBits: coef }).out)).psnr,
+    fft: fft(bits, s.scaling, coef),
+  });
+}
+
+/** Every second length, so that a map takes seconds. */
+export const MAP_BITS = Array.from({ length: (MAX_BITS - MIN_BITS) / 2 + 1 }, (_, i) => MIN_BITS + 2 * i);
 
 export const SWEEP_BITS = Array.from({ length: MAX_BITS - MIN_BITS + 1 }, (_, i) => MIN_BITS + i);
 

@@ -12,6 +12,8 @@ export interface State {
   tab: TabId;
   image: ImageId;
   bits: number;
+  /** Word length of coefficients and twiddles. 0 follows `bits`. */
+  coef: number;
   rounding: Rounding;
   border: Border;
   kernel: KernelId;
@@ -31,6 +33,8 @@ export interface State {
   /** Subtracted before the FFT and added back after it. */
   centre: Centre;
   chain: number;
+  /** Which operation the map of word lengths shows. */
+  map: 'conv' | 'fft';
   /** Inspected pixel. */
   x: number;
   y: number;
@@ -40,16 +44,17 @@ export interface State {
 }
 
 export const DEFAULTS: State = {
-  tab: 'conv', image: 'camera', bits: 10, rounding: 'nearest', border: 'mirror',
+  tab: 'conv', image: 'camera', bits: 10, coef: 0, rounding: 'nearest', border: 'mirror',
   kernel: 'gauss', sigma: 1, custom: '0 -1 0 -1 5 -1 0 -1 0',
   gradient: 'sobel', smooth: 1.4, low: 3, high: 8, edgeView: 'edges',
   filter: 'low', shape: 'gauss', cutoff: 0.12, width: 0.08, scaling: 'half', centre: 'none',
-  chain: 0, x: 75, y: 54, u: 140, v: 120,
+  chain: 0, map: 'conv', x: 75, y: 54, u: 140, v: 120,
 };
 
 const CHOICES: { [K in keyof State]?: readonly State[K][] } = {
   tab: ['conv', 'edges', 'fourier', 'precision'],
   image: ['camera', 'coins', 'brick', 'chart', 'zone'], // an upload cannot travel in a link
+  coef: [0, ...Array.from({ length: MAX_BITS - MIN_BITS + 1 }, (_, i) => MIN_BITS + i)],
   rounding: ['nearest', 'truncate', 'even'],
   border: ['mirror', 'replicate', 'wrap', 'zero'],
   kernel: ['gauss', 'box', 'motion', 'sharpen', 'emboss', 'laplacian', 'sobelx', 'sobely', 'identity', 'custom'],
@@ -60,6 +65,7 @@ const CHOICES: { [K in keyof State]?: readonly State[K][] } = {
   scaling: ['half', 'block', 'guard', 'none'],
   centre: ['none', 'mid', 'mean'],
   chain: [0, 1],
+  map: ['conv', 'fft'],
 };
 
 const RANGES: { [K in keyof State]?: [min: number, max: number, whole?: boolean] } = {
@@ -108,7 +114,7 @@ export const kernelOf = (s: State): Kernel =>
   s.kernel === 'gauss' ? gaussian(s.sigma, 7) : s.kernel === 'custom' ? parseCustom(s.custom) ?? FIXED_KERNELS.identity : FIXED_KERNELS[s.kernel];
 
 export const settings = (s: State): Settings => ({
-  bits: s.bits, rounding: s.rounding, border: s.border, kernel: kernelOf(s),
+  bits: s.bits, coefBits: s.coef || null, rounding: s.rounding, border: s.border, kernel: kernelOf(s),
   edges: { gradient: s.gradient, sigma: s.smooth, low: s.low, high: s.high },
   filter: { kind: s.filter, shape: s.shape, cutoff: s.cutoff, width: s.width },
   scaling: s.scaling, centre: s.centre, chain: s.chain === 1,

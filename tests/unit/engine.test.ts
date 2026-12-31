@@ -119,6 +119,12 @@ describe('fixed point', () => {
     expect(worst(sum.data, []) || Math.max(...sum.data.map(Math.abs))).toBeLessThanOrEqual(2 ** (accumulatorBits - 1));
   });
 
+  it.each(ref.mixedConv)('convolution is bit-exact with $bits-bit data and $coef-bit coefficients: $kernel', (c) => {
+    const { out } = fixedConvolve(pixels(image), c, c.bits, 'nearest', 'mirror', c.coef);
+    expect(out.frac).toBe(c.frac);
+    expect(worst(out.data, c.out)).toBe(0);
+  });
+
   it.each(ref.fixedFft)('FFT is bit-exact both ways: $bits bits, $mode, $scaling', (c) => {
     const f = fixedTransform(pixelsToWords(field, c.bits, c.mode as 'even'), false, c.scaling as 'half', c.mode as 'even');
     expect(f.shifts).toEqual(c.shifts);
@@ -198,10 +204,10 @@ describe('fixed point', () => {
 });
 
 describe('Fourier path', () => {
-  const { w, h, data, cutoff, cases } = ref.fourier;
+  const { w, h, data, filter, cases } = ref.fourier;
   const p = plane(w, h, Float64Array.from(data));
-  const run = (c: { bits: number; mode: string; scaling: string; centre: string; kind: string }) =>
-    runFourier(p, settings({ ...DEFAULTS, bits: c.bits, rounding: c.mode as 'even', scaling: c.scaling as 'half', centre: c.centre as 'mean', filter: c.kind as 'low', cutoff: cutoff[c.kind as 'low'] }));
+  const run = (c: { bits: number; coef?: number; mode: string; scaling: string; centre: string; kind: string }) =>
+    runFourier(p, settings({ ...DEFAULTS, bits: c.bits, coef: c.coef ?? 0, rounding: c.mode as 'even', scaling: c.scaling as 'half', centre: c.centre as 'mean', filter: c.kind === 'high' ? 'high' : 'low', shape: filter[c.kind as 'low'][0] as 'gauss', cutoff: filter[c.kind as 'low'][1] as number }));
 
   it.each(cases)('is bit-exact from pixels to pixels: $bits bits, $mode, $scaling, centre $centre, $kind pass', (c) => {
     const { out } = run(c);
@@ -209,12 +215,20 @@ describe('Fourier path', () => {
     expect(worst(out.re, c.out)).toBe(0);
   });
 
-  it('minus 128, loses less than a grey level to clipping, whatever the filter', () => {
+  it.each(ref.mixedFourier)('is bit-exact with $bits-bit data and $coef-bit twiddles, $scaling', (c) => {
+    const { out } = run(c);
+    expect(out.exp).toBe(c.exp);
+    expect(worst(out.re, c.out)).toBe(0);
+  });
+
+  it('loses at most a grey level to clipping, whatever the filter, the scaling and the image', () => {
     const line = plane(64, 64);
     for (let y = 0; y < 64; y++) line.data[y * 64 + 20] = 255; // overshoots in the row stages already
     for (const p of [line, testChart(64)]) for (const filter of ['low', 'high', 'band'] as const) for (const shape of ['ideal', 'gauss', 'butter'] as const) {
-      const worstError = (centre: 'none' | 'mid') => runFourier(p, settings({ ...DEFAULTS, bits: 20, filter, shape, centre, cutoff: 0.05 })).error.max;
-      expect(worstError('mid')).toBeLessThan(worstError('none') + 1);
+      for (const scaling of ['half', 'block', 'guard'] as const) for (const centre of ['none', 'mid', 'mean'] as const) {
+        const r = runFourier(p, settings({ ...DEFAULTS, bits: 22, filter, shape, centre, scaling, cutoff: 0.12 }));
+        expect(r.error.max, `${filter} ${shape} ${scaling} ${centre}`).toBeLessThan(1.1);
+      }
     }
   });
 

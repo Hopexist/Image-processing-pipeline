@@ -4,7 +4,7 @@ import { runEdges } from '../engine/pipeline.ts';
 import type { Plane } from '../engine/plane.ts';
 import type { Store } from '../state.ts';
 import { fmt, h, svg } from '../ui/dom.ts';
-import { segmented, slider, toggle } from '../ui/fields.ts';
+import { coefField, segmented, slider, toggle } from '../ui/fields.ts';
 import { Frame, edgePaint, errorPaint, paint } from '../ui/frame.ts';
 import { type View, errorCaption, pairTable, quality, wipeCaption } from './view.ts';
 
@@ -39,6 +39,7 @@ export function edgesView(store: Store): View {
       slider(store, { key: 'high', label: 'Start an edge above', min: 0, max: 60, step: 0.5, then: (v) => (store.state.low > v ? { low: v } : {}) }),
       slider(store, { key: 'low', label: 'Follow it down to', min: 0, max: 60, step: 0.5, then: (v) => (store.state.high < v ? { high: v } : {}) }),
       toggle(store, 'chain', 'Use the convolved image as input'),
+      coefField(store),
       segmented(store, 'rounding', 'Rounding', [['nearest', 'Nearest'], ['even', 'Half to even'], ['truncate', 'Truncate']]),
     ],
     about: [

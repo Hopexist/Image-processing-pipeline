@@ -4,7 +4,7 @@ import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import type { Centre, Scaling } from '../src/engine/fixed.ts';
 import { testChart, zonePlate } from '../src/engine/images.ts';
-import { SWEEP_BITS, type SweepRow, bitsFor, fourierSweeper, sweeper } from '../src/engine/pipeline.ts';
+import { type LimitCell, MAP_BITS, SWEEP_BITS, type SweepRow, bitsFor, fourierSweeper, limiter, sweeper } from '../src/engine/pipeline.ts';
 import { plane } from '../src/engine/plane.ts';
 import { DEFAULTS, type State, settings } from '../src/state.ts';
 
@@ -22,6 +22,10 @@ const tasks = {
   fourier: ({ image, ...patch }: { image: string } & Partial<State>): number[][] => {
     const run = fourierSweeper(load(image), settings({ ...DEFAULTS, ...patch, image: DEFAULTS.image }));
     return SCALINGS.map((scaling) => SWEEP_BITS.map((bits) => run(bits, scaling)));
+  },
+  limits: ({ image, coef, ...patch }: { image: string; coef: number } & Partial<State>): LimitCell[] => {
+    const run = limiter(load(image), settings({ ...DEFAULTS, ...patch, image: DEFAULTS.image }));
+    return MAP_BITS.map((bits) => run(bits, coef));
   },
 };
 type Tasks = typeof tasks;
@@ -48,9 +52,15 @@ if (!isMainThread) {
   /** Shortest word that reaches 50 dB, given a PSNR per word length. */
   const need = (psnr: number[]) => bitsFor(SWEEP_BITS.map((bits, i) => ({ bits, fftHalf: psnr[i] })), 'fftHalf', 50);
 
-  const [sweeps, fouriers] = await Promise.all([
+  const [sweeps, fouriers, limits] = await Promise.all([
     Promise.all(IMAGES.map((image) => run('words', { image }))),
     Promise.all(IMAGES.flatMap((image) => FILTERS.flatMap((filter) => CENTRES.map(async (centre) => ({ image, filter, centre, psnr: await run('fourier', { image: image as State['image'], filter, centre }) }))))),
+    // Plain halving, and the best of the FFTs above.
+    Promise.all(IMAGES.flatMap((image) => MAP_BITS.map(async (coef) => ({
+      image,
+      plain: await run('limits', { image: image as State['image'], coef }),
+      best: await run('limits', { image: image as State['image'], coef, scaling: 'guard', centre: 'mean' }),
+    })))),
   ]);
   for (const w of all) void w.terminate();
 
@@ -60,6 +70,8 @@ if (!isMainThread) {
 
   write('fft-scaling.csv', ['image,filter,subtract,bits,fft_half_psnr_db,fft_block_psnr_db,fft_guard_psnr_db',
     ...fouriers.flatMap(({ image, filter, centre, psnr }) => SWEEP_BITS.map((bits, b) => [image, filter, centre, bits, ...psnr.map((p) => f(p[b]))].join(',')))]);
+  write('coefficient-length.csv', ['image,data_bits,coef_bits,conv_psnr_db,fft_half_psnr_db,fft_guard_mean_psnr_db',
+    ...limits.flatMap(({ image, plain, best }) => plain.map((p, i) => [image, p.bits, p.coef, f(p.conv), f(p.fft), f(best[i].fft)].join(',')))]);
   for (const { image, filter, centre, psnr } of fouriers) {
     console.log(image.padEnd(7), filter.padEnd(5), centre.padEnd(5), ...SCALINGS.map((s, i) => `| ${s} ${String(need(psnr[i])).padEnd(2)} bits, ${f(psnr[i][10])} dB at 16`));
   }

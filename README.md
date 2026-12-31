@@ -24,6 +24,7 @@ Settings: Gaussian blur with σ = 1, Sobel after a σ = 1.4 blur, and a forward 
 - **Block scaling did not help as expected.** It shifts only when it must, but it has to keep headroom for the worst case. On four of the five images it ended up about 5 dB behind simply halving at every stage.
 - **Taking the average out first fixes that.** With the mean subtracted before the FFT and added back after it, block scaling reaches 50 dB with 11 to 14 bits instead of 16 or 17. Halving does not gain from it, because it shifts by the same amount whatever the numbers are.
 - **Guard bits are worth another bit or two.** Block scaling picks its shift before a stage runs. Keeping the whole stage at twice the word length and shifting afterwards saves one or two bits on every image, for a memory twice as wide or twice the time.
+- **Twiddles can be shorter than the data.** With 16-bit data that halves at every stage, 10-bit twiddles still reach 50 dB on every image, and 12 bits are as good as 24. A convolution is different: with short coefficients, longer data gains nothing.
 - **Edges move before the gradient looks wrong.** Canny makes yes-or-no decisions. On the camera image at 10 bits the gradient is at 66 dB, yet 202 of 3318 edge pixels differ.
 
 ![The Precision tool: PSNR against word length for every measurement](docs/images/precision.png)
@@ -44,7 +45,7 @@ Your own images stay in the browser. They are cropped to a square, scaled to 256
 - **Convolution:** pick or edit a kernel, and see the pixels, the integer coefficients, the exact sum and the accumulator width it needs.
 - **Edges:** see where the two versions disagree, and why each pixel was kept or dropped.
 - **Fourier:** filter by frequency, choose how the FFT makes room and what to subtract first, and see how many bits each FFT stage shifts out.
-- **Precision:** sweep every word length for your own kernel, filter and image.
+- **Precision:** sweep every word length for your own kernel, filter and image, and see on a map whether the data or the coefficients set the limit.
 
 Drag the row of bits to change the word length. Click an image, or use the arrow keys, to inspect a pixel. The link in the address bar keeps your settings.
 
@@ -72,7 +73,7 @@ npm run e2e -- --trace off   # browser tests; run `npx playwright install chromi
 
 ## Fixed-point model
 
-One word length is used for coefficients, stored results and twiddle factors. Products add up exactly in a wide accumulator and are rounded once. The binary point of a convolution is set by the kernel's worst-case gain, as it would be in hardware. The FFT shares one exponent across the frame. [`docs/PLAN.md`](docs/PLAN.md) has the reasons and the backlog.
+One word length is used for stored results. Coefficients, twiddle factors and filter gains follow it, or have a length of their own. Products add up exactly in a wide accumulator and are rounded once. The binary point of a convolution is set by the kernel's worst-case gain, as it would be in hardware. The FFT shares one exponent across the frame. [`docs/PLAN.md`](docs/PLAN.md) has the reasons and the backlog.
 
 ## Licence
 

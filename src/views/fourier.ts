@@ -3,7 +3,7 @@ import { spectrumScale } from '../engine/fixed.ts';
 import { runFourier } from '../engine/pipeline.ts';
 import type { Store } from '../state.ts';
 import { fmt, h, withUnit } from '../ui/dom.ts';
-import { segmented, select, slider, toggle } from '../ui/fields.ts';
+import { coefField, segmented, select, slider, toggle } from '../ui/fields.ts';
 import { Frame, errorPaint, paint } from '../ui/frame.ts';
 import { type View, errorCaption, pairTable, quality, wipeCaption } from './view.ts';
 
@@ -31,6 +31,7 @@ export function fourierView(store: Store): View {
       select(store, 'scaling', 'Making room for growth', [['half', 'Halve at every stage'], ['block', 'Block scaling: shift when needed'], ['guard', 'Block scaling with guard bits'], ['none', 'Do nothing, and overflow']]),
       segmented(store, 'centre', 'Subtract before the FFT', [['none', 'Nothing'], ['mid', '128'], ['mean', 'The mean']]),
       toggle(store, 'chain', 'Use the convolved image as input'),
+      coefField(store, 'Word length of twiddles and gains'),
       segmented(store, 'rounding', 'Rounding', [['nearest', 'Nearest'], ['even', 'Half to even'], ['truncate', 'Truncate']]),
     ],
     about: [

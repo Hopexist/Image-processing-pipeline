@@ -5,11 +5,11 @@ import { bitsOf, weight } from '../../src/ui/register.ts';
 describe('links', () => {
   it('round-trips, and leaves defaults out', () => {
     expect(encodeState(DEFAULTS)).toBe('');
-    const s: State = { ...DEFAULTS, tab: 'fourier', bits: 17, kernel: 'custom', custom: '1 2 3 4 5 6 7 8 9', filter: 'band', chain: 1, low: 0, scaling: 'none' };
+    const s: State = { ...DEFAULTS, tab: 'fourier', bits: 17, kernel: 'custom', custom: '1 2 3 4 5 6 7 8 9', filter: 'band', chain: 1, low: 0, scaling: 'none', centre: 'mean', coef: 12, map: 'fft' };
     expect(decodeState(`#${encodeState(s)}`)).toEqual(s);
   });
   it('falls back on anything it does not know', () => {
-    expect(decodeState('#bits=9.5&x=abc&image=upload&tab=&chain=2&toString=1&low=99&sigma=Infinity')).toEqual(DEFAULTS);
+    expect(decodeState('#bits=9.5&x=abc&image=upload&tab=&chain=2&toString=1&low=99&coef=3&map=x&sigma=Infinity')).toEqual(DEFAULTS);
     expect(decodeState('#low=20&high=10')).toMatchObject({ low: 10, high: 10 });
   });
   it('accepts square kernels only', () => {

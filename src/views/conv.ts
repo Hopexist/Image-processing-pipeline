@@ -3,7 +3,7 @@ import { isSigned, kernelSum } from '../engine/kernels.ts';
 import { type Border, type Plane, borderIndex } from '../engine/plane.ts';
 import { type Store, kernelOf } from '../state.ts';
 import { fmt, h } from '../ui/dom.ts';
-import { type Field, segmented, select, slider } from '../ui/fields.ts';
+import { type Field, coefField, segmented, select, slider } from '../ui/fields.ts';
 import { Frame, errorPaint, paint } from '../ui/frame.ts';
 import { type View, errorCaption, quality, wipeCaption } from './view.ts';
 
@@ -75,6 +75,7 @@ export function convView(store: Store): View {
       { el: sigma.el, sync: (s) => { sigma.el.hidden = s.kernel !== 'gauss'; sigma.sync(s); } },
       kernelEditor(store),
       select(store, 'border', 'Beyond the image edge', [['mirror', 'Mirror the image'], ['replicate', 'Repeat the edge pixel'], ['wrap', 'Wrap around'], ['zero', 'Black']]),
+      coefField(store),
       segmented(store, 'rounding', 'Rounding', [['nearest', 'Nearest'], ['even', 'Half to even'], ['truncate', 'Truncate']]),
     ],
     about: [

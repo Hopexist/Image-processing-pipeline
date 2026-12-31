@@ -1,3 +1,4 @@
+import { MAX_BITS, MIN_BITS } from '../engine/fixed.ts';
 import type { State, Store } from '../state.ts';
 import { h } from './dom.ts';
 
@@ -37,6 +38,14 @@ export function select(store: Store, key: KeyOf<string>, label: string, options:
     el: h('div', { class: 'field' }, h('label', { for: id }, label), el),
     sync: (s) => void (el.value = String(s[key])),
   };
+}
+
+/** The word length of the constants. It follows the register until a length is chosen. */
+export function coefField(store: Store, label = 'Word length of the coefficients'): Field {
+  const id = nextId('c');
+  const lengths = Array.from({ length: MAX_BITS - MIN_BITS + 1 }, (_, i) => MIN_BITS + i);
+  const el = h('select', { id, onchange: () => store.set({ coef: Number(el.value) }) }, h('option', { value: 0 }, 'Same as the data'), ...lengths.map((b) => h('option', { value: b }, `${b} bits`)));
+  return { el: h('div', { class: 'field' }, h('label', { for: id }, label), el), sync: (s) => void (el.value = String(s.coef)) };
 }
 
 export function toggle(store: Store, key: KeyOf<number>, label: string): Field {

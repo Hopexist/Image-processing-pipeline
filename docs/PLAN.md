@@ -13,13 +13,15 @@ Show what a word length costs. The same three operations run in floating point a
 5. **Web app.** Convolution, Edges, Fourier and Precision, with keyboard access, two themes, a phone layout and shareable links.
 6. **Subtract before the FFT.** Nothing, 128 or the rounded mean, added back in fixed point after the inverse.
 7. **Block scaling with guard bits.** Each stage is kept exact, then shifted by the least that clips nothing.
+8. **Separate word lengths** for the data and for coefficients, twiddles and gains, with a map of which one sets the limit.
 
 ## Decisions
 
 | Decision | Reason |
 |---|---|
 | TypeScript engine, Python only as a reference | One engine serves the site, the measurements and the tests. The reference stays independent because it shares no code. |
-| One word length for coefficients, stored results and twiddles | One control keeps the comparison readable. Separate lengths are in the backlog. |
+| Coefficients, twiddles and filter gains share one length, which follows the data by default | One control keeps the comparison readable. The second length is there when you want to know which one matters. |
+| The map measures every second length | 100 pairs take a few seconds. All 361 would take four times as long and show the same line. |
 | Integers held in doubles | Exact below 2^53, and faster than BigInt. This is what limits words to 24 bits. |
 | Exact accumulator, one rounding | This is how DSP blocks work. The app shows the width the accumulator needs. |
 | Binary point from the kernel's worst-case gain | Hardware fixes it at design time, so it cannot depend on the image. |
@@ -27,7 +29,7 @@ Show what a word length costs. The same three operations run in floating point a
 | Block scaling shares one exponent per frame and reserves 1 + √2 of headroom | It never clips and needs no second pass. The price is measured below. |
 | Halve at every stage is the default | It measured better than block scaling on four of five images with the default filter. |
 | The mean is rounded to a whole grey level, and 128 halves the full scale of the input words | Both subtractions are then exact. 128 needs no arithmetic at all in hardware: it flips the top bit. The mean needs one pass over the frame first. |
-| After subtracting 128, the unscaled inverse gets one extra shift when the filter's worst-case gain is above 1 | Without it, a high-pass filter clips: 73 values and an error of 54 grey levels on Camera at 24 bits (cutoff 0.03). Shifting later costs less noise but is not safe for every image. |
+| Headroom after the filter comes from its impulse response, for the worst image it could meet | A sharp filter overshoots. Without room it clips, and more bits do not help. The rule looks only at the filter, so it holds for every image, and it costs nothing for a Gaussian low-pass. |
 | Guard bits keep the whole exact result, not one or two extra bits | It is the best that choosing a shift per stage can do, and it still rounds once per stage. Fewer guard bits would round twice. |
 | Nothing is subtracted by default | The plain FFT is the textbook case, and it is what older links mean. |
 | Canny ties go to the left or upper pixel | Same as OpenCV, so the two can be compared pixel for pixel. |
@@ -42,12 +44,14 @@ Show what a word length costs. The same three operations run in floating point a
 - Rounding halves upwards leaves a constant bias in the spectrum, which the inverse gathers into a spike at pixel (0, 0). On Camera at 12 bits with block scaling and the mean removed, the largest error is 136 grey levels there. With half to even it is 12, and lies elsewhere. The typical error hardly changes (2.07 against 2.31).
 - Guard bits against block scaling, low-pass filter: 1 or 2 bits shorter for 50 dB with nothing subtracted, and 1 bit shorter on every image with the mean removed (3.9 to 5.7 dB at 16 bits). With a high-pass filter and the mean removed the saving is 0 or 1 bit, and on Camera it is 0.3 dB worse at 16 bits.
 - What guard bits cost: an exact butterfly result needs 2 × the word length, because the twiddle adds bits − 2 fraction bits and the sum grows by at most 1 + √2. So hardware needs a frame memory twice as wide, or runs each stage twice, once to find the shift and once to write.
+- Twiddles can be shorter than the data. With 16-bit data and halving, 10-bit twiddles reach 50 dB on all five images, and 12 bits are within 1 dB of 24. With guard bits and the mean removed, the data is cleaner and asks for more: 12 to 16 bits for the same 1 dB.
+- A convolution needs coefficients about as long as its data. At equal lengths of 10 bits it loses 1.8 to 3.3 dB against 24-bit coefficients. 18-bit coefficients are worse than 16-bit ones on Camera and Coins with 24-bit data (107 against 120 dB on Camera): which length suits a Gaussian is luck.
+- Room for the filter, test chart, sharp low-pass at 0.12, 24 bits. Halving went from 46.3 to 92.6 dB, and guard bits with the mean removed from 46.3 to 125.3, because up to 920 values used to clip at any length. At 16 bits halving pays for the room: 46.1 became 44.5 dB.
 
 ## Backlog
 
 Take these in order. Each needs a reference or closed-form check, and a line in Findings with measured numbers.
 
-3. **Separate word lengths** for coefficients or twiddles and for data, with a small map of which one limits the result.
 4. **Predicted noise.** Overlay the textbook rounding-noise model on the Precision chart, and explain where the measurement leaves it.
 5. **Separable convolution.** Two 1-D passes with a rounded intermediate: multiplications saved, error added.
 6. **Cheaper gradient size.** |gx| + |gy| and alpha-max-beta-min beside the integer square root, judged by the edges they change.

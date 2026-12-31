@@ -98,15 +98,15 @@ export interface FixedEdges extends Edges {
   saturated: number;
 }
 
-/** Same steps with every stored value in `bits`: smoothed pixels, gradients, integer square root, thresholds. */
-export function fixedEdges(img: Plane, o: EdgeOptions, bits: number, mode: Rounding): FixedEdges {
+/** Same steps with every stored value in `bits`: smoothed pixels, gradients, integer square root, thresholds. Kernels and tan(22.5°) have `coefBits`. */
+export function fixedEdges(img: Plane, o: EdgeOptions, bits: number, mode: Rounding, coefBits = bits): FixedEdges {
   const g = GRADIENTS[o.gradient];
-  const smooth = o.sigma > 0 ? fixedConvolve(pixels(img), gaussian(o.sigma), bits, mode, o.border).out : pixels(img);
-  const x = fixedConvolve(smooth, g.x, bits, mode, o.border).out;
-  const y = fixedConvolve(smooth, g.y, bits, mode, o.border).out;
+  const smooth = o.sigma > 0 ? fixedConvolve(pixels(img), gaussian(o.sigma), bits, mode, o.border, coefBits).out : pixels(img);
+  const x = fixedConvolve(smooth, g.x, bits, mode, o.border, coefBits).out;
+  const y = fixedConvolve(smooth, g.y, bits, mode, o.border, coefBits).out;
   const code: FixedPlane = { ...x, data: new Float64Array(x.data.length), signed: false, lo: 0, hi: Math.SQRT2 * x.hi, saturated: 0 };
   for (let i = 0; i < code.data.length; i++) code.data[i] = isqrt(x.data[i] ** 2 + y.data[i] ** 2);
-  const tf = bits - 1;
+  const tf = coefBits - 1;
   const verdict = canny(x, y, code, encode(o.low * g.norm, x.frac), encode(o.high * g.norm, x.frac), encode(TAN_22_5, tf), 2 ** tf);
   const real = (p: FixedPlane) => scaled(toReal(p), 1 / g.norm);
   return { gx: real(x), gy: real(y), mag: real(code), verdict, code, saturated: smooth.saturated + x.saturated + y.saturated };

@@ -44,11 +44,12 @@ def clip(v: int, bits: int) -> int:
     return max(-(2 ** (bits - 1)), min(2 ** (bits - 1) - 1, v))
 
 
-def fixed_conv(img, kernel, bits, mode, border):
+def fixed_conv(img, kernel, bits, mode, border, coef_bits=None):
     """Pixels are unsigned 8-bit integers. Returns codes and their fraction bits."""
     flat = [float(v) for v in kernel.ravel()]
     frac = 26
-    while any(not -(2 ** (bits - 1)) <= encode(v, frac) < 2 ** (bits - 1) for v in flat):
+    limit = 2 ** ((coef_bits or bits) - 1)
+    while any(not -limit <= encode(v, frac) < limit for v in flat):
         frac -= 1
     codes = [encode(v, frac) for v in flat]
     while frac > 0 and any(codes) and all(c % 2 == 0 for c in codes):
@@ -65,9 +66,9 @@ def reverse_bits(i: int, width: int) -> int:
     return int(format(i, f"0{width}b")[::-1], 2) if width else 0
 
 
-def fixed_fft2(re, im, bits, inverse, scaling, mode, room=False):
+def fixed_fft2(re, im, bits, inverse, scaling, mode, room=0, coef_bits=None):
     """Radix-2 decimation in time over nested lists, rows and then columns."""
-    tf = bits - 2
+    tf = (coef_bits or bits) - 2
     top = 2 ** (bits - 1)
     shifts = []
 
@@ -78,7 +79,7 @@ def fixed_fft2(re, im, bits, inverse, scaling, mode, room=False):
         im = [[row[reverse_bits(i, width)] for i in range(n)] for row in im]
         size = 2
         while size <= n:
-            shift = 1 if (scaling == "half" and not inverse) or (room and not shifts) else 0
+            shift = 1 if (scaling == "half" and not inverse) or len(shifts) < room else 0
             if scaling == "block":
                 peak = max(abs(v) for part in (re, im) for row in part for v in row)
                 shift = max(-tf, math.ceil(math.log2(peak * (1 + math.sqrt(2)) / (top - 2)))) if peak else 0
@@ -160,7 +161,12 @@ def gauss_gain(w, h, cutoff, high):
     return 1 - low if high else low
 
 
-def fixed_fourier(field, bits, scaling, mode, centre, gain):
+def sharp_gain(w, h, cutoff):
+    fy, fx = np.meshgrid(np.fft.fftfreq(h), np.fft.fftfreq(w), indexing="ij")
+    return (np.hypot(fx, fy) <= cutoff).astype(float)
+
+
+def fixed_fourier(field, bits, scaling, mode, centre, gain, coef_bits=None):
     """Subtract a constant, transform, filter, transform back, add the constant again."""
     h, w = field.shape
     pixels = [int(v) for v in field.ravel()]
@@ -168,29 +174,53 @@ def fixed_fourier(field, bits, scaling, mode, centre, gain):
     exp = 7 if centre == "mid" else 8
     top = 2 ** (bits - 1)
     words = [[min(top - 1, rnd((int(v) - minus) * pow2(bits - 1 - exp), mode)) for v in row] for row in field]
-    re, im, s1 = fixed_fft2(words, [[0] * w for _ in range(h)], bits, False, scaling, mode)
-    g = [[encode(float(v), bits - 2) for v in row] for row in gain]
-    re, im = ([[rnd(Fraction(v * k) / pow2(bits - 2), mode) for v, k in zip(a, b)] for a, b in zip(part, g)] for part in (re, im))
-    room = centre == "mid" and scaling not in ("block", "guard") and 128 * np.abs(np.fft.ifft2(gain)).sum() > 129
-    re, im, s2 = fixed_fft2(re, im, bits, True, scaling, mode, room)
+    re, im, s1 = fixed_fft2(words, [[0] * w for _ in range(h)], bits, False, scaling, mode, coef_bits=coef_bits)
+    gf = (coef_bits or bits) - 2
+    g = [[encode(float(v), gf) for v in row] for row in gain]
+    re, im = ([[rnd(Fraction(v * k) / pow2(gf), mode) for v, k in zip(a, b)] for a, b in zip(part, g)] for part in (re, im))
+    # Room for the worst image this filter could meet, to within one grey level.
+    impulse = np.fft.ifft2(gain).real
+    positive, negative = impulse[impulse > 0].sum(), -impulse[impulse < 0].sum()
+    plain = 255 * max(positive, negative)
+    largest = 128 * (positive + negative) if centre == "mid" else plain
+    room = 0
+    while largest > 2 ** (exp + room) + 1 and scaling not in ("block", "guard"):
+        room += 1
+    full = 8
+    while plain > 2**full + 1:
+        full += 1
+    re, im, s2 = fixed_fft2(re, im, bits, True, scaling, mode, room, coef_bits)
     exp += sum(s1) + sum(s2) - int(math.log2(w * h))
     add = minus * round(float(gain[0, 0]))
     if add:
-        wide = max(8, exp)
+        wide = max(full, exp)
         re = [[clip(rnd(v * pow2(exp - wide) + add * pow2(bits - 1 - wide), mode), bits) for v in row] for row in re]
         exp = wide
     return {"out": flat(re), "exp": exp}
 
 
 bright = np.clip(rng.normal(170, 40, (8, 16)).round(), 0, 255)
-ref["fourier"] = {"w": 16, "h": 8, "data": flat(bright), "cutoff": {"low": 0.1, "high": 0.2}, "cases": []}
+ref["fourier"] = {"w": 16, "h": 8, "data": flat(bright), "filter": {"low": ["gauss", 0.1], "high": ["gauss", 0.2], "sharp": ["ideal", 0.26]}, "cases": []}
 for bits in (6, 8, 9, 13, 24):
     for mode in ("nearest", "truncate", "even"):
         for scaling in ("half", "block", "guard", "none"):
             for centre in ("none", "mid", "mean"):
-                for kind in ("low", "high"):
-                    got = fixed_fourier(bright, bits, scaling, mode, centre, gauss_gain(16, 8, ref["fourier"]["cutoff"][kind], kind == "high"))
+                for kind in ("low", "high", "sharp"):
+                    cutoff = ref["fourier"]["filter"][kind][1]
+                    gain = sharp_gain(16, 8, cutoff) if kind == "sharp" else gauss_gain(16, 8, cutoff, kind == "high")
+                    got = fixed_fourier(bright, bits, scaling, mode, centre, gain)
                     ref["fourier"]["cases"].append({"bits": bits, "mode": mode, "scaling": scaling, "centre": centre, "kind": kind, **got})
+
+# Coefficients and data with different word lengths.
+ref["mixedConv"] = []
+ref["mixedFourier"] = []
+for bits, coef_bits in ((6, 24), (8, 12), (12, 6), (16, 9), (24, 7), (24, 23)):
+    for name, k in kernels.items():
+        out, frac = fixed_conv(img, k, bits, "nearest", "mirror", coef_bits)
+        ref["mixedConv"].append({"kernel": name, "size": k.shape[0], "c": flat(k), "bits": bits, "coef": coef_bits, "frac": frac, "out": out})
+    for scaling in ("half", "block", "guard"):
+        got = fixed_fourier(bright, bits, scaling, "nearest", "mean", gauss_gain(16, 8, 0.1, False), coef_bits)
+        ref["mixedFourier"].append({"bits": bits, "coef": coef_bits, "mode": "nearest", "scaling": scaling, "centre": "mean", "kind": "low", **got})
 
 path = ROOT / "tests/unit/reference.json"
 path.write_text(json.dumps(ref, separators=(",", ":")))

@@ -92,6 +92,18 @@ test('the precision sweep finishes, and is kept when you come back', async ({ pa
   await expect(verdict(page)).toContainText('To match floating point', { timeout: 1000 });
 });
 
+test('the map says which word sets the limit, and a click on it sets both', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/#tab=precision&map=fft&bits=20&coef=8');
+  const map = page.locator('.limits');
+  await expect(map).toContainText('With 20-bit data and 8-bit coefficients, the coefficients set the limit', { timeout: 60_000 });
+  await expect(page.locator('[aria-busy=true]')).toHaveCount(0, { timeout: 60_000 });
+  await map.locator('tbody tr').first().locator('td').nth(2).click(); // 24-bit coefficients, 10-bit data
+  await expect(map).toContainText('With 10-bit data and 24-bit coefficients, the data set the limit', { timeout: 1000 });
+  await expect(word(page)).toHaveAttribute('aria-valuenow', '10');
+  await expect(page.getByLabel('Word length of coefficients')).toHaveValue('24');
+});
+
 test('your own image is used, and a broken file is explained', async ({ page }) => {
   await page.goto('/');
   await expect(verdict(page)).not.toBeEmpty();

@@ -12,11 +12,13 @@ Run started 2026-12-31 00:50 UTC on `claude/optimistic-edison-wa20k2`. It stops 
 
 2. **Block scaling with guard bits.** 90 more whole-path cases match, with the shift found by brute force in Python. For 50 dB it saves 1 or 2 bits over block scaling. With the mean removed too, the FFT needs 10 to 13 bits, against 16 with plain halving. Also fixed: a band filter that starts at zero was shown too bright.
 
-## Now: 3. Separate word lengths
+3. **Separate word lengths.** Coefficients, twiddles and gains can have their own length, and a 10 × 10 map in the Precision tool shows which word sets the limit. 36 mixed-length cases match Python bit for bit. With 16-bit data, 10-bit twiddles still reach 50 dB. The review found that overshooting filters clipped in every mode but one, before this run too; headroom now follows from the filter's worst case, and no number in `results/` moved.
 
-Done means: coefficients and twiddles can have their own word length, or follow the data as before. The Precision tool has a small map of data bits against coefficient bits, and says which one limits. Tool, link, results and README follow.
+## Now: 4. Predicted noise
 
-Check: mixed lengths match Python's exact integers bit for bit, for convolution and for the whole Fourier path.
+Done means: the textbook rounding-noise model is a second, thinner line for every operation on the Precision chart, the text says where the measurement leaves it and why, and `results/` has both.
+
+Check: the model against a closed form in Python, and against simulated uniform noise pushed through the same filter with NumPy.
 
 ## Next
 
