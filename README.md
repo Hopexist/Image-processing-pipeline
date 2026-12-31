@@ -10,22 +10,23 @@ At 10 bits a blur is fine and an FFT is not. This project measures why, and by h
 
 Shortest word that brings each operation within 50 dB PSNR of floating point, a typical error of 0.8 grey levels:
 
-| Image | Convolution | Edge gradient | FFT, halve every stage | FFT, block scaling |
-|---|---|---|---|---|
-| Camera | 9 bits | 8 bits | 16 bits | 17 bits |
-| Coins | 8 bits | 8 bits | 16 bits | 16 bits |
-| Brick | 8 bits | 7 bits | 16 bits | 17 bits |
-| Test chart | 10 bits | 7 bits | 16 bits | 17 bits |
-| Zone plate | 9 bits | 7 bits | 16 bits | 17 bits |
+| Image | Convolution | Edge gradient | FFT, halve every stage | FFT, block scaling | FFT, guard bits | Guard bits, mean removed |
+|---|---|---|---|---|---|---|
+| Camera | 9 bits | 8 bits | 16 bits | 17 bits | 16 bits | 13 bits |
+| Coins | 8 bits | 8 bits | 16 bits | 16 bits | 15 bits | 13 bits |
+| Brick | 8 bits | 7 bits | 16 bits | 17 bits | 15 bits | 11 bits |
+| Test chart | 10 bits | 7 bits | 16 bits | 17 bits | 16 bits | 12 bits |
+| Zone plate | 9 bits | 7 bits | 16 bits | 17 bits | 15 bits | 10 bits |
 
 Settings: Gaussian blur with σ = 1, Sobel after a σ = 1.4 blur, and a forward and inverse 256 × 256 FFT with a Gaussian low-pass filter at 0.12 cycles per pixel. Every row of data is in [`results/`](results), and `npm run results` measures it again.
 
 - **The FFT needs about twice the bits.** Its values can double at each of 16 stages, so a fixed word has to give up low bits to make room.
 - **Block scaling did not help as expected.** It shifts only when it must, but it has to keep headroom for the worst case. On four of the five images it ended up about 5 dB behind simply halving at every stage.
 - **Taking the average out first fixes that.** With the mean subtracted before the FFT and added back after it, block scaling reaches 50 dB with 11 to 14 bits instead of 16 or 17. Halving does not gain from it, because it shifts by the same amount whatever the numbers are.
+- **Guard bits are worth another bit or two.** Block scaling picks its shift before a stage runs. Keeping the whole stage at twice the word length and shifting afterwards saves one or two bits on every image, for a memory twice as wide or twice the time.
 - **Edges move before the gradient looks wrong.** Canny makes yes-or-no decisions. On the camera image at 10 bits the gradient is at 66 dB, yet 202 of 3318 edge pixels differ.
 
-![The Precision tool: PSNR against word length for all four measurements](docs/images/precision.png)
+![The Precision tool: PSNR against word length for every measurement](docs/images/precision.png)
 
 ## Run it
 

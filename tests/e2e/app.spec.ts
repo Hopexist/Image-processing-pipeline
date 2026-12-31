@@ -63,6 +63,13 @@ test('an FFT without scaling reports its overflow', async ({ page }) => {
   await expect(verdict(page)).not.toContainText('Overflow');
 });
 
+test('a band that reaches down to zero keeps the average, and is shown as an ordinary image', async ({ page }) => {
+  await page.goto('/#tab=fourier&filter=band&cutoff=0.12');
+  await expect(page.getByText('Mid-grey is zero')).toBeVisible();
+  await page.getByLabel('Cutoff').fill('0.03');
+  await expect(page.getByText('Mid-grey is zero')).toHaveCount(0);
+});
+
 test('subtracting the mean helps block scaling, and stays in the link', async ({ page }) => {
   await page.goto('/#tab=fourier&bits=12&scaling=block');
   const psnr = async () => Number(/PSNR (−?[\d.]+)/.exec((await verdict(page).textContent())!)![1]);

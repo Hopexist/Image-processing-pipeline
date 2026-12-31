@@ -2,12 +2,13 @@ import type { SweepRow } from '../engine/pipeline.ts';
 import { MAX_BITS, MIN_BITS } from '../engine/fixed.ts';
 import { fmt, h, scroller, svg } from './dom.ts';
 
-export type SeriesKey = 'conv' | 'gradient' | 'fftHalf' | 'fftBlock';
+export type SeriesKey = 'conv' | 'gradient' | 'fftHalf' | 'fftBlock' | 'fftGuard';
 export const SERIES: { key: SeriesKey; name: string; cls: string }[] = [
   { key: 'conv', name: 'Convolution', cls: 's-conv' },
   { key: 'gradient', name: 'Edge gradient', cls: 's-grad' },
   { key: 'fftHalf', name: 'FFT, halve every stage', cls: 's-half' },
   { key: 'fftBlock', name: 'FFT, block scaling', cls: 's-block' },
+  { key: 'fftGuard', name: 'FFT, guard bits', cls: 's-guard' },
 ];
 
 const H = 300;

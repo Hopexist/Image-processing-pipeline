@@ -1,7 +1,7 @@
 import { convolve } from './convolve.ts';
 import { type EdgeOptions, fixedEdges, floatEdges } from './edges.ts';
 import { type FilterKind, type FilterShape, type Spectrum, fft2, ifft2, radialFilter } from './fft.ts';
-import { type FixedSpectrum, MAX_BITS, MIN_BITS, type Centre, type Rounding, type Scaling, addConstant, applyGain, centreValue, fixedConvolve, fixedTransform, needsRoom, pixels, pixelsToWords, spectrumScale, toReal } from './fixed.ts';
+import { type FixedSpectrum, MAX_BITS, MIN_BITS, type Centre, type Rounding, type Scaling, addConstant, applyGain, centreValue, fixedConvolve, fixedTransform, isAdaptive, needsRoom, pixels, pixelsToWords, spectrumScale, toReal } from './fixed.ts';
 import type { Kernel } from './kernels.ts';
 import { compare, compareEdges } from './metrics.ts';
 import { type Border, type Plane, plane, toBytes } from './plane.ts';
@@ -62,7 +62,7 @@ function fixedFourier(input: Plane, gain: Float64Array, s: Settings) {
   const words = pixelsToWords(input, s.bits, s.rounding, s.centre);
   const fixedSpectrum = fixedTransform(words, false, s.scaling, s.rounding);
   const filtered = s.filter.kind === 'none' ? fixedSpectrum : applyGain(fixedSpectrum, gain, s.rounding);
-  const back: FixedSpectrum = fixedTransform(filtered, true, s.scaling, s.rounding, s.centre === 'mid' && s.scaling !== 'block' && needsRoom(gain, input.w, input.h));
+  const back: FixedSpectrum = fixedTransform(filtered, true, s.scaling, s.rounding, s.centre === 'mid' && !isAdaptive(s.scaling) && needsRoom(gain, input.w, input.h));
   // The filter would have multiplied the constant by its gain at zero frequency, which is always 0 or 1.
   const centre = centreValue(input, s.centre);
   const out = centre * gain[0] === 0 ? back : addConstant(back, centre * gain[0], s.rounding);
@@ -82,6 +82,7 @@ export interface SweepRow {
   gradient: number;
   fftBlock: number;
   fftHalf: number;
+  fftGuard: number;
   /** Canny pixels that differ, out of those found by either path. */
   edgesDiffer: number;
   edgesTotal: number;
@@ -117,6 +118,7 @@ export function sweeper(img: Plane, s: Settings): (bits: number) => SweepRow {
       gradient: compare(edges.mag, e.mag).psnr,
       fftBlock: fft('block'),
       fftHalf: fft('half'),
+      fftGuard: fft('guard'),
       edgesDiffer: onlyFloat + onlyFixed,
       edgesTotal: both + onlyFloat + onlyFixed,
     };
@@ -126,7 +128,7 @@ export function sweeper(img: Plane, s: Settings): (bits: number) => SweepRow {
 export const SWEEP_BITS = Array.from({ length: MAX_BITS - MIN_BITS + 1 }, (_, i) => MIN_BITS + i);
 
 /** Shortest word from which every longer one also reaches `target` dB, or null. */
-export function bitsFor<K extends 'conv' | 'gradient' | 'fftBlock' | 'fftHalf'>(rows: ({ bits: number } & Record<K, number>)[], key: K, target: number): number | null {
+export function bitsFor<K extends 'conv' | 'gradient' | 'fftBlock' | 'fftHalf' | 'fftGuard'>(rows: ({ bits: number } & Record<K, number>)[], key: K, target: number): number | null {
   let found: number | null = null;
   for (let i = rows.length - 1; i >= 0 && rows[i][key] >= target; i--) found = rows[i].bits;
   return found;

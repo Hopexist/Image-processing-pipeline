@@ -28,7 +28,7 @@ export function fourierView(store: Store): View {
       { el: shape.el, sync: (s) => { shape.el.hidden = s.filter === 'none'; shape.sync(s); } },
       { el: cutoff.el, sync: (s) => { cutoff.el.hidden = s.filter === 'none'; cutoff.sync(s); } },
       { el: width.el, sync: (s) => { width.el.hidden = s.filter !== 'band'; width.sync(s); } },
-      select(store, 'scaling', 'Making room for growth', [['half', 'Halve at every stage'], ['block', 'Block scaling: shift when needed'], ['none', 'Do nothing, and overflow']]),
+      select(store, 'scaling', 'Making room for growth', [['half', 'Halve at every stage'], ['block', 'Block scaling: shift when needed'], ['guard', 'Block scaling with guard bits'], ['none', 'Do nothing, and overflow']]),
       segmented(store, 'centre', 'Subtract before the FFT', [['none', 'Nothing'], ['mid', '128'], ['mean', 'The mean']]),
       toggle(store, 'chain', 'Use the convolved image as input'),
       segmented(store, 'rounding', 'Rounding', [['nearest', 'Nearest'], ['even', 'Half to even'], ['truncate', 'Truncate']]),
@@ -38,12 +38,13 @@ export function fourierView(store: Store): View {
       'Each stage of the FFT can double the numbers, and a 256 × 256 image takes 16 stages. A fixed word has to give up low bits to make that room, which is why the FFT needs a much longer word than convolution.',
       'Block scaling shifts only when the largest value demands it. That sounds better, but with a low-pass filter it does worse than always halving on four of these five images, by about 5 dB. The average brightness fills the word either way, and block scaling must also keep headroom for the worst case. The exception is the darker Coins image.',
       'So take the average out first. Subtracting the mean lets block scaling reach 50 dB with 2 to 6 bits less on these images. Halving shifts the same amount whatever the numbers are, so it gains nothing from the mean. It does gain about one bit from subtracting 128, because the pixels then fit half the range. A filter that overshoots gives part of that back, because the way back then needs more room.',
+      'Block scaling must decide its shift before a stage runs. Guard bits let it wait: the stage is kept at full length, about twice the word, and then shifted by exactly what it needs. That is worth about one more bit. In hardware it costs a memory twice as wide, or running every stage twice.',
       'The worst error often sits in the top left corner. Rounding halves upwards leaves the same small bias in every wave, and equal waves add up at that one point. Rounding halves to even removes the spike.',
     ],
     compute(i, settings) {
       r = runFourier(i, settings);
     },
-    paint({ filter }) {
+    paint() {
       const { spectrum: a, fixedSpectrum: b, gain } = r;
       const scale = spectrumScale(b);
       const n = a.w;
@@ -56,7 +57,7 @@ export function fourierView(store: Store): View {
       const whole = b.re.slice();
       whole[0] += (r.centre * n * n) / scale; // what was subtracted belongs to the average
       paint(spec.over, show(whole, b.im, scale));
-      const signed = filter === 'high' || filter === 'band';
+      const signed = gain[0] === 0; // a band that starts at zero keeps the average
       const grey = (v: number) => (signed ? 128 + v : v);
       paint(out.base, (i) => grey(r.float.data[i]));
       paint(out.over, (i) => grey(r.fixed.data[i]));

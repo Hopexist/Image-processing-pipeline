@@ -57,7 +57,7 @@ const CHOICES: { [K in keyof State]?: readonly State[K][] } = {
   edgeView: ['edges', 'gradient'],
   filter: ['none', 'low', 'high', 'band'],
   shape: ['ideal', 'gauss', 'butter'],
-  scaling: ['half', 'block', 'none'],
+  scaling: ['half', 'block', 'guard', 'none'],
   centre: ['none', 'mid', 'mean'],
   chain: [0, 1],
 };

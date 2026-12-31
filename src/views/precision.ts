@@ -79,7 +79,7 @@ export function precisionView(store: Store, changed: () => void): View {
       if (failed) return 'The measurement could not start. Check your connection, then measure again.';
       if (!done()) return `Measuring word length ${rows.length + 1} of ${SWEEP_BITS.length}.`;
       const c = bitsFor(rows, 'conv', TARGET);
-      const candidates = [bitsFor(rows, 'fftHalf', TARGET), bitsFor(rows, 'fftBlock', TARGET)].filter((v) => v !== null);
+      const candidates = (['fftHalf', 'fftBlock', 'fftGuard'] as const).map((k) => bitsFor(rows, k, TARGET)).filter((v) => v !== null);
       const f = candidates.length ? Math.min(...candidates) : null;
       return `To match floating point to ${TARGET} dB, this convolution needs ${c === null ? 'more than 24' : c} bits and the FFT needs ${f === null ? 'more than 24' : f}.`;
     },

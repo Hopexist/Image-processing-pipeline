@@ -11,7 +11,7 @@ import { DEFAULTS, type State, settings } from '../src/state.ts';
 const IMAGES = ['camera', 'coins', 'brick', 'chart', 'zone'];
 const FILTERS = ['low', 'high'] as const;
 const CENTRES: Centre[] = ['none', 'mid', 'mean'];
-const SCALINGS: Scaling[] = ['half', 'block'];
+const SCALINGS: Scaling[] = ['half', 'block', 'guard'];
 const load = (name: string) => name === 'chart' ? testChart() : name === 'zone' ? zonePlate()
   : plane(256, 256, Float64Array.from(readFileSync(new URL(`../public/images/${name}.gray`, import.meta.url))));
 
@@ -58,7 +58,7 @@ if (!isMainThread) {
     ...IMAGES.flatMap((image, i) => sweeps[i].map((r) => [image, r.bits, f(r.conv), f(r.gradient), r.edgesDiffer, r.edgesTotal].join(',')))]);
   IMAGES.forEach((image, i) => console.log(image.padEnd(7), 'bits for 50 dB: convolution', bitsFor(sweeps[i], 'conv', 50), '| gradient', bitsFor(sweeps[i], 'gradient', 50)));
 
-  write('fft-scaling.csv', ['image,filter,subtract,bits,fft_half_psnr_db,fft_block_psnr_db',
+  write('fft-scaling.csv', ['image,filter,subtract,bits,fft_half_psnr_db,fft_block_psnr_db,fft_guard_psnr_db',
     ...fouriers.flatMap(({ image, filter, centre, psnr }) => SWEEP_BITS.map((bits, b) => [image, filter, centre, bits, ...psnr.map((p) => f(p[b]))].join(',')))]);
   for (const { image, filter, centre, psnr } of fouriers) {
     console.log(image.padEnd(7), filter.padEnd(5), centre.padEnd(5), ...SCALINGS.map((s, i) => `| ${s} ${String(need(psnr[i])).padEnd(2)} bits, ${f(psnr[i][10])} dB at 16`));

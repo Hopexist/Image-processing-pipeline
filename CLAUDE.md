@@ -8,7 +8,7 @@ Convolution, Canny edge detection and a 2-D FFT written from scratch, each run t
 npm run dev                  # development server
 npm run check                # unit tests, type check, build. Run before every commit
 npm run e2e -- --trace off   # browser tests, desktop and phone (builds first)
-npm run results              # re-measure results/*.csv (about 20 s on 4 cores)
+npm run results              # re-measure results/*.csv (about 25 s on 4 cores)
 npx vitest run tests/unit/engine.test.ts    # one file
 ```
 

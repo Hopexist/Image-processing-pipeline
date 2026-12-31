@@ -133,6 +133,7 @@ describe('fixed point', () => {
       const words = pixelsToWords(p, bits, 'nearest');
       expect(fixedTransform(words, false, 'block', 'nearest').saturated).toBe(0);
       expect(fixedTransform(words, false, 'half', 'nearest').saturated).toBe(0);
+      expect(fixedTransform(words, false, 'guard', 'nearest').saturated).toBe(0);
       expect(fixedTransform(words, false, 'none', 'nearest').saturated).toBeGreaterThan(0);
     }
   });
@@ -219,7 +220,7 @@ describe('Fourier path', () => {
 
   it('gives back a flat image exactly once its value is subtracted', () => {
     const flat = plane(16, 16, new Float64Array(256).fill(77));
-    for (const scaling of ['half', 'block', 'none'] as const) {
+    for (const scaling of ['half', 'block', 'guard', 'none'] as const) {
       const r = runFourier(flat, settings({ ...DEFAULTS, bits: 9, scaling, centre: 'mean' }));
       expect(r.fixed.data.every((v) => v === 77)).toBe(true);
     }

@@ -31,7 +31,11 @@ function rounder(s: number, mode: Rounding): (v: number) => number {
   if (s <= 0) return (v) => v * inv;
   if (mode === 'truncate') return (v) => Math.floor(v * inv);
   if (mode === 'nearest') return (v) => Math.floor(v * inv + 0.5);
-  return (v) => shiftRound(v, s, mode);
+  return (v) => {
+    const q = v * inv + 0.5;
+    const r = Math.floor(q);
+    return r === q && r % 2 !== 0 ? r - 1 : r;
+  };
 }
 
 /** Real number to integer code. Constants are designed offline, so they always round to nearest. */
@@ -132,7 +136,9 @@ export function fixedConvolve(input: FixedPlane, kernel: Kernel, bits: number, m
 }
 
 /** How a fixed-point FFT keeps growing values inside the word. */
-export type Scaling = 'half' | 'block' | 'none';
+export type Scaling = 'half' | 'block' | 'guard' | 'none';
+/** These look at the numbers, and need no headroom set aside. */
+export const isAdaptive = (s: Scaling) => s === 'block' || s === 'guard';
 
 /** Value of a bin = code * 2^(exp - (bits - 1)). The exponent is shared by the whole frame. */
 export interface FixedSpectrum extends Spectrum {
@@ -195,15 +201,28 @@ export function addConstant(s: FixedSpectrum, value: number, mode: Rounding): Fi
 /** Twiddles use 2 integer bits including the sign, so that 1 and -1 are exact. */
 export const twiddleFrac = (bits: number) => bits - 2;
 
+/** Smallest and largest value, and 0. */
+function extremes(values: Float64Array) {
+  let lo = 0;
+  let hi = 0;
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i];
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return { lo, hi };
+}
+
 /**
  * Radix-2 decimation in time. Every butterfly output is rounded once, after the shift for its stage.
  * All rows finish a stage before the next one starts, because block scaling shares one shift per stage.
  *
  * half:  shift by 1 in every forward stage. Safe for any input, and costs one bit per stage.
- * block: shift by just enough for the largest value in the frame.
+ * block: shift by just enough for whatever the largest value going into the stage could become.
+ * guard: keep the exact results of the stage, then take the smallest shift that clips none of them.
  * none:  never shift. Overflow clips.
- * The inverse of a scaled spectrum needs no shift, except in block mode. `room` adds one in its first stage, for a
- * filter that can make values grow (see `needsRoom`). Block mode ignores it.
+ * The inverse of a scaled spectrum needs no shift, except in the two block modes. `room` adds one in its first stage, for a
+ * filter that can make values grow (see `needsRoom`). They ignore it.
  */
 export function fixedTransform(s: FixedSpectrum, inverse: boolean, scaling: Scaling, mode: Rounding, room = false): FixedSpectrum {
   const { w, h, bits } = s;
@@ -224,22 +243,20 @@ export function fixedTransform(s: FixedSpectrum, inverse: boolean, scaling: Scal
     for (let len = 2; len <= n; len *= 2) {
       let shift = (scaling === 'half' && !inverse) || (room && shifts.length === 0) ? 1 : 0;
       if (scaling === 'block') {
-        let max = 0;
-        for (let i = 0; i < re.length; i++) {
-          const a = Math.abs(re[i]);
-          const b = Math.abs(im[i]);
-          if (a > max) max = a;
-          if (b > max) max = b;
-        }
+        const a = extremes(re);
+        const b = extremes(im);
+        const max = Math.max(-a.lo, a.hi, -b.lo, b.hi);
         // |a + wb| grows a component by at most 1 + sqrt(2). Two codes of margin cover rounding.
         shift = max === 0 ? 0 : Math.max(-tf, Math.ceil(Math.log2((max * (1 + Math.SQRT2)) / (top - 2)))) + 0; // + 0 turns -0 into 0
       }
-      shifts.push(shift);
+      // The guard mode learns its shift from the exact results, so it writes them first and rounds them after.
+      const later = scaling === 'guard';
       // Multiplying by a power of two is exact, and so is adding a half to these sizes.
       const inv = 2 ** -(tf + shift);
       const bias = mode === 'truncate' ? 0 : 0.5;
       const even = mode === 'even';
       const put = (v: number) => {
+        if (later) return v;
         const q = v * inv + bias;
         let r = Math.floor(q);
         if (even && r === q && r % 2 !== 0) r--;
@@ -255,13 +272,13 @@ export function fixedTransform(s: FixedSpectrum, inverse: boolean, scaling: Scal
       };
       const half = len / 2;
       const stride = n / len;
+      const reach = half * step;
+      // Walk memory in order: the tighter of the two steps goes in the inner loop.
+      const inner = step === 1 ? { count: n / len, by: len } : { count: lines, by: lineStep };
+      const outer = step === 1 ? { count: lines, by: lineStep } : { count: n / len, by: len * step };
       for (let k = 0; k < half; k++) {
         const wr = cos[k * stride];
         const wi = inverse ? -sin[k * stride] : sin[k * stride];
-        const reach = half * step;
-        // Walk memory in order: the tighter of the two steps goes in the inner loop.
-        const inner = step === 1 ? { count: n / len, by: len } : { count: lines, by: lineStep };
-        const outer = step === 1 ? { count: lines, by: lineStep } : { count: n / len, by: len * step };
         for (let o = 0; o < outer.count; o++) for (let i = 0, a = k * step + o * outer.by; i < inner.count; i++, a += inner.by) {
           const b = a + reach;
           const xr = re[b] * wr - im[b] * wi;
@@ -274,6 +291,16 @@ export function fixedTransform(s: FixedSpectrum, inverse: boolean, scaling: Scal
           im[b] = put(ai - xi);
         }
       }
+      if (later) {
+        const a = extremes(re);
+        const b = extremes(im);
+        const lo = Math.min(a.lo, b.lo);
+        const hi = Math.max(a.hi, b.hi);
+        if (lo < 0 || hi > 0) for (shift = -tf; shiftRound(hi, tf + shift, mode) >= top || shiftRound(lo, tf + shift, mode) < -top;) shift++;
+        const round = rounder(tf + shift, mode);
+        for (const part of [re, im]) for (let i = 0; i < part.length; i++) part[i] = round(part[i]);
+      }
+      shifts.push(shift);
     }
   };
   pass(w, h, w, 1);

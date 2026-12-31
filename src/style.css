@@ -185,7 +185,8 @@ path.ar-fixed { fill: var(--fixed); }
 .line.s-conv { stroke: var(--s-conv); }
 .line.s-grad { stroke: var(--s-grad); }
 .line.s-half { stroke: var(--s-fft); }
-.line.s-block { stroke: var(--s-fft); stroke-dasharray: 5 5; }
+.line.s-block { stroke: var(--s-fft); stroke-dasharray: 9 6; }
+.line.s-guard { stroke: var(--s-fft); stroke-dasharray: 1 5; stroke-width: 3; }
 .legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 22px; }
 .legend li { display: flex; align-items: center; gap: 8px; }
 .legend svg { width: 26px; height: 8px; }
@@ -195,8 +196,9 @@ path.ar-fixed { fill: var(--fixed); }
 .tip i { width: 14px; border-top: 3px solid; }
 .tip .s-conv { color: var(--s-conv); }
 .tip .s-grad { color: var(--s-grad); }
-.tip .s-half, .tip .s-block { color: var(--s-fft); }
-.tip .s-block { border-top-style: dotted; }
+.tip .s-half, .tip .s-block, .tip .s-guard { color: var(--s-fft); }
+.tip .s-block { border-top-style: dashed; }
+.tip .s-guard { border-top-style: dotted; }
 .scroll { overflow-x: auto; max-height: 260px; overflow-y: auto; background: var(--panel); }
 .scroll table { width: 100%; }
 .scroll th, .scroll td { padding: 5px 14px; text-align: right; }

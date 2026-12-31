@@ -82,21 +82,24 @@ def fixed_fft2(re, im, bits, inverse, scaling, mode, room=False):
             if scaling == "block":
                 peak = max(abs(v) for part in (re, im) for row in part for v in row)
                 shift = max(-tf, math.ceil(math.log2(peak * (1 + math.sqrt(2)) / (top - 2)))) if peak else 0
-            shifts.append(shift)
-            unit = pow2(tf + shift)
             for r, i in zip(re, im):
                 for start in range(0, n, size):
                     for k in range(size // 2):
                         angle = 2 * math.pi * k / size
-                        exact = {0: (1, 0), size // 4 if size > 2 else -1: (0, -1)}.get(k, (math.cos(angle), -math.sin(angle)))
-                        wr, wi = encode(exact[0], tf), encode(exact[1], tf)
+                        c, s = {0: (1, 0), size // 4 if size > 2 else -1: (0, -1)}.get(k, (math.cos(angle), -math.sin(angle)))
+                        wr, wi = encode(c, tf), encode(s, tf)
                         if inverse:
                             wi = -wi
                         a, b = start + k, start + k + size // 2
                         xr, xi = r[b] * wr - i[b] * wi, r[b] * wi + i[b] * wr
                         ar, ai = r[a] << tf, i[a] << tf
-                        r[a], i[a] = (clip(rnd(Fraction(v) / unit, mode), bits) for v in (ar + xr, ai + xi))
-                        r[b], i[b] = (clip(rnd(Fraction(v) / unit, mode), bits) for v in (ar - xr, ai - xi))
+                        r[a], i[a], r[b], i[b] = ar + xr, ai + xi, ar - xr, ai - xi
+            every = [v for part in (re, im) for row in part for v in row]
+            if scaling == "guard" and any(every):
+                # Try every shift from the smallest up, and stop at the first that clips nothing.
+                shift = next(s for s in range(-tf, 99) if all(clip(q, bits) == q for q in (rnd(v / pow2(tf + s), mode) for v in every)))
+            shifts.append(shift)
+            re, im = ([[clip(rnd(v / pow2(tf + shift), mode), bits) for v in row] for row in part] for part in (re, im))
             size *= 2
         return re, im
 
@@ -168,7 +171,7 @@ def fixed_fourier(field, bits, scaling, mode, centre, gain):
     re, im, s1 = fixed_fft2(words, [[0] * w for _ in range(h)], bits, False, scaling, mode)
     g = [[encode(float(v), bits - 2) for v in row] for row in gain]
     re, im = ([[rnd(Fraction(v * k) / pow2(bits - 2), mode) for v, k in zip(a, b)] for a, b in zip(part, g)] for part in (re, im))
-    room = centre == "mid" and scaling != "block" and 128 * np.abs(np.fft.ifft2(gain)).sum() > 129
+    room = centre == "mid" and scaling not in ("block", "guard") and 128 * np.abs(np.fft.ifft2(gain)).sum() > 129
     re, im, s2 = fixed_fft2(re, im, bits, True, scaling, mode, room)
     exp += sum(s1) + sum(s2) - int(math.log2(w * h))
     add = minus * round(float(gain[0, 0]))
@@ -183,7 +186,7 @@ bright = np.clip(rng.normal(170, 40, (8, 16)).round(), 0, 255)
 ref["fourier"] = {"w": 16, "h": 8, "data": flat(bright), "cutoff": {"low": 0.1, "high": 0.2}, "cases": []}
 for bits in (6, 8, 9, 13, 24):
     for mode in ("nearest", "truncate", "even"):
-        for scaling in ("half", "block", "none"):
+        for scaling in ("half", "block", "guard", "none"):
             for centre in ("none", "mid", "mean"):
                 for kind in ("low", "high"):
                     got = fixed_fourier(bright, bits, scaling, mode, centre, gauss_gain(16, 8, ref["fourier"]["cutoff"][kind], kind == "high"))
