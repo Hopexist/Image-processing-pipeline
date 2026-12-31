@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 const verdict = (page: Page) => page.locator('.verdict');
@@ -197,4 +198,23 @@ test('a gradient size without a square root changes only the fixed-point side', 
   await expect(page).toHaveURL(/size=sum/);
   await expect(steep.nth(0)).toHaveText('40.729');
   await expect(steep.nth(1)).toHaveText('55.5'); // 20.25 + 35.25
+});
+
+test('the integers can be downloaded, and match the settings', async ({ page }) => {
+  const get = async (name: string) => {
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: `Download ${name}`, exact: true }).click()]);
+    expect(file.suggestedFilename()).toBe(name);
+    return readFileSync(await file.path(), 'utf8');
+  };
+  await page.goto('/#kernel=sobelx&bits=12');
+  await expect(verdict(page)).toContainText('At 12 bits');
+  const header = await get('conv.h');
+  expect(header).toContain('// Settings: ');
+  expect(header).toContain('#define CONV_BITS (12)');
+  expect(header).toMatch(/conv_coef\[9\] = \{\s+-1, 0, 1, -2, 0, 2, -1, 0, 1,\s+\}/); // flipped
+  expect((await get('conv_coef.hex')).split('\n').slice(2, 11)).toEqual(['fff', '000', '001', 'ffe', '000', '002', 'fff', '000', '001']);
+  await page.goto('/#tab=fourier&bits=16&coef=10');
+  await expect(verdict(page)).toContainText('At 16 bits');
+  expect((await get('fft_tw_re.hex')).split('\n').slice(2)).toHaveLength(129); // 128 twiddles and the last line end
+  expect(await get('fft.h')).toContain('#define FFT_TW_BITS (10)');
 });

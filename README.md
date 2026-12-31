@@ -50,6 +50,12 @@ Your own images stay in the browser. They are cropped to a square, scaled to 256
 - **Fourier:** filter by frequency, choose how the FFT makes room and what to subtract first, and see how many bits each FFT stage shifts out.
 - **Precision:** sweep every word length for your own kernel, filter and image, and see on a map whether the data or the coefficients set the limit.
 
+The Convolution and Fourier tools also export their integers and a test vector, as a C header or as files for `$readmemh`. [`scripts/check_export.c`](scripts/check_export.c) shows how to use the header:
+
+```bash
+cc -DCONV -include conv.h scripts/check_export.c -o check && ./check   # 0 of 1024 differ
+```
+
 Drag the row of bits to change the word length. Click an image, or use the arrow keys, to inspect a pixel. The link in the address bar keeps your settings.
 
 ![The Convolution tool, with the pixels under the kernel and the integer coefficients](docs/images/convolution.png)
@@ -64,6 +70,7 @@ The reference values come from code that shares nothing with the engine:
 |---|---|---|
 | Convolution, 4 border modes, also as two 1-D passes | SciPy | within 1e-10 |
 | 2-D FFT | NumPy | within 1e-9 |
+| Exported header, convolution and FFT | a C program that shares no code with the app | every bit |
 | Rounding-noise model | simulated random errors in NumPy | within 5% |
 | Canny on three photographs, with the square root and with \|x\| + \|y\| | OpenCV | every pixel |
 | Fixed-point convolution, FFT, and the whole edge and Fourier paths, 3 rounding modes | a second version on Python's exact integers | every bit |

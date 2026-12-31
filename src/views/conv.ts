@@ -1,9 +1,11 @@
-import { runConvolution } from '../engine/pipeline.ts';
+import { exportConvolution } from '../engine/export.ts';
+import { type Settings, runConvolution } from '../engine/pipeline.ts';
 import type { FixedConvolution } from '../engine/fixed.ts';
 import { factorise, isSigned, kernelSum, multiplications } from '../engine/kernels.ts';
 import { type Border, type Plane, borderIndex } from '../engine/plane.ts';
 import { type Store, kernelOf } from '../state.ts';
 import { fmt, h } from '../ui/dom.ts';
+import { exportField } from '../ui/export.ts';
 import { type Field, coefField, segmented, select, slider, toggle } from '../ui/fields.ts';
 import { Frame, errorPaint, paint } from '../ui/frame.ts';
 import { type View, errorCaption, quality, wipeCaption } from './view.ts';
@@ -83,6 +85,7 @@ export function convView(store: Store): View {
   let border: Border = 'mirror';
   let r: ReturnType<typeof runConvolution>;
   let kernel = kernelOf(store.state);
+  let used: Settings;
   const sigma = slider(store, { key: 'sigma', label: 'Blur radius σ', min: 0.4, max: 3, step: 0.1, unit: 'px' });
   return {
     main: h('div', { class: 'frames' }, input.el, out.el, diff.el),
@@ -95,6 +98,7 @@ export function convView(store: Store): View {
       select(store, 'border', 'Beyond the image edge', [['mirror', 'Mirror the image'], ['replicate', 'Repeat the edge pixel'], ['wrap', 'Wrap around'], ['zero', 'Black']]),
       coefField(store),
       segmented(store, 'rounding', 'Rounding', [['nearest', 'Nearest'], ['even', 'Half to even'], ['truncate', 'Truncate']]),
+      exportField(store, 'conv', ['coef', 'in', 'out'], 'the 32 × 32 pixels around the marked one', () => exportConvolution(img, used, store.state.x, store.state.y)),
     ],
     about: [
       'Convolution flips the kernel, lays it over each pixel, multiplies the overlapping numbers and adds them up.',
@@ -104,6 +108,7 @@ export function convView(store: Store): View {
     ],
     compute(i, settings) {
       img = i;
+      used = settings;
       border = settings.border;
       kernel = settings.kernel;
       r = runConvolution(i, settings);

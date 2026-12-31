@@ -17,6 +17,7 @@ Show what a word length costs. The same three operations run in floating point a
 9. **Predicted noise.** The textbook model beside every measured line on the Precision chart.
 10. **Separable convolution.** A row pass, a rounded result, and a column pass.
 11. **Cheaper gradient size.** |x| + |y| or max + 3/8 min in place of the integer square root, in fixed point only.
+12. **Export for hardware.** Coefficients, twiddles and test vectors as a C header and as hex files.
 
 ## Decisions
 
@@ -41,6 +42,8 @@ Show what a word length costs. The same three operations run in floating point a
 | The cheap gradient sizes keep the same thresholds | OpenCV does the same without `L2gradient`, and the change in edges is then the full price. |
 | max + 3/8 min, not another pair of constants | Two shifts and two additions, exact until one rounding. Its error runs from −2.8% to +6.8%. |
 | Float magnitudes drop their last bits before Canny | On a clean step two pixels tie exactly. Errors near 1e-15 used to pick the winner, which put 1422 needless edge pixels on the test chart. |
+| The export holds a 32 × 32 piece of the image, and one row for the FFT | Small enough to read and to simulate, and each piece is complete: the same rules, with its own border and its own shifts. |
+| Coefficients are exported already flipped, and a split kernel as 1 × n and n × 1 | The receiving side is then a plain sum of products, the same for one pass or two. |
 | Canny ties go to the left or upper pixel | Same as OpenCV, so the two can be compared pixel for pixel. |
 | 256 × 256 images | A power of two, and fast enough to follow a slider without a worker. |
 
@@ -66,10 +69,11 @@ Show what a word length costs. The same three operations run in floating point a
 - At 10 bits the root changes 202, 586, 314 and 134 pixels on those images, max + 3/8 min 385, 707, 421 and 162, and |x| + |y| 967, 1685, 887 and 398.
 - On the test chart many edges are exact ties. In fixed point one rounding step can break a tie, which moves the edge sideways by a pixel: 1519 pixels still differ at 24 bits. No word length cures that, and neither side is wrong.
 
+- The exported integers reproduce the expected output in a separate C program, bit for bit: 7 convolutions and 6 FFTs, from 6 to 24 bits, with every rounding, border and scaling.
+
 ## Backlog
 
 Take these in order. Each needs a reference or closed-form check, and a line in Findings with measured numbers.
 
-7. **Export for hardware.** Coefficients, twiddles and test vectors as a C header and as hex files, with a test that reads them back.
 8. **Speed.** Move the per-frame work to a worker if a slider step takes over 50 ms on a slow machine. Measure first.
 9. **Accessibility and phone pass**, by keyboard and with 200% text.

@@ -20,11 +20,13 @@ Run started 2026-12-31 00:50 UTC on `claude/optimistic-edison-wa20k2`. It stops 
 
 6. **Cheaper gradient size.** |x| + |y| and max + 3/8 min can replace the integer square root in the fixed path. The whole fixed edge path now has a second version in Python: 54 cases match in every gradient, size and verdict. |x| + |y| matches OpenCV's `L2gradient=False` on every pixel of three photographs, and both errors reach their closed-form bounds. Also fixed: floating-point noise decided ties on the test chart, which had 6222 edge pixels where 4800 is right.
 
-## Now: 7. Export for hardware
+7. **Export for hardware.** The Convolution and Fourier tools download their integers and a test vector as a C header and as hex files. A test reads both formats back, and a C program that shares no code with the app gets the expected output bit for bit in 13 cases. The review found that the header left out the constant subtracted before the FFT; it is now there.
 
-Done means: the coefficients, twiddles and test vectors of the current settings can be downloaded as a C header and as hex files, and the Convolution and Fourier tools offer them.
+## Now: 8. Speed
 
-Check: a test reads both formats back and gets the engine's codes. Outside the engine, a C program compiled from the header must reproduce the expected output bit for bit.
+Done means: a slider step holds up the page for less than 50 ms on a slow machine, or the work is in a worker. The Precision sweep is not slower than before.
+
+Check: time the frames in Chromium with the CPU slowed four times, before and after. All results stay the same to the last bit: every reference test, and the files in `results/`.
 
 ## Next
 

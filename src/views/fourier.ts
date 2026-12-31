@@ -1,8 +1,11 @@
 import { binFrequency } from '../engine/fft.ts';
+import { exportFourier } from '../engine/export.ts';
 import { spectrumScale } from '../engine/fixed.ts';
-import { runFourier } from '../engine/pipeline.ts';
+import { type Settings, runFourier } from '../engine/pipeline.ts';
+import type { Plane } from '../engine/plane.ts';
 import type { Store } from '../state.ts';
 import { fmt, h, withUnit } from '../ui/dom.ts';
+import { exportField } from '../ui/export.ts';
 import { coefField, segmented, select, slider, toggle } from '../ui/fields.ts';
 import { Frame, errorPaint, paint } from '../ui/frame.ts';
 import { type View, errorCaption, pairTable, quality, wipeCaption } from './view.ts';
@@ -17,6 +20,8 @@ export function fourierView(store: Store): View {
   const diff = new Frame({ label: 'Difference map', onpick: pick });
   const detail = h('div', { class: 'detail' });
   let r: ReturnType<typeof runFourier>;
+  let img: Plane;
+  let used: Settings;
   const cutoff = slider(store, { key: 'cutoff', label: 'Cutoff', min: 0.01, max: 0.5, step: 0.01, unit: 'cycles/px' });
   const width = slider(store, { key: 'width', label: 'Band width', min: 0.02, max: 0.3, step: 0.01, unit: 'cycles/px' });
   const shape = segmented(store, 'shape', 'Edge of the filter', [['gauss', 'Gaussian'], ['butter', 'Butterworth'], ['ideal', 'Sharp']]);
@@ -33,6 +38,7 @@ export function fourierView(store: Store): View {
       toggle(store, 'chain', 'Use the convolved image as input'),
       coefField(store, 'Word length of twiddles and gains'),
       segmented(store, 'rounding', 'Rounding', [['nearest', 'Nearest'], ['even', 'Half to even'], ['truncate', 'Truncate']]),
+      exportField(store, 'fft', ['tw_re', 'tw_im', 'in_re', 'out_re', 'out_im'], 'the marked row of the image', () => exportFourier(img, used, store.state.y)),
     ],
     about: [
       'The FFT splits the image into waves. The middle of the spectrum is the average brightness, and fine detail lies towards the corners. Removing waves and transforming back filters the image.',
@@ -43,6 +49,8 @@ export function fourierView(store: Store): View {
       'The worst error often sits in the top left corner. Rounding halves upwards leaves the same small bias in every wave, and equal waves add up at that one point. Rounding halves to even removes the spike.',
     ],
     compute(i, settings) {
+      img = i;
+      used = settings;
       r = runFourier(i, settings);
     },
     paint() {
