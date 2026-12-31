@@ -51,6 +51,7 @@ Show what a word length costs. The same three operations run in floating point a
 | Canny ties go to the left or upper pixel | Same as OpenCV, so the two can be compared pixel for pixel. |
 | 256 × 256 images | A power of two, and fast enough to follow a slider. |
 | One worker, and only the newest request waits | A slider then never builds a queue. The page keeps the last result, whole, until the next one is there, so that the picture, the bits and the sentence always agree. |
+| Every push to `main` updates the live site, if the checks pass | The site and the README then always describe the same version. |
 | If the worker cannot load, the page does the work itself | Slower, but nothing is lost. |
 
 ## Findings

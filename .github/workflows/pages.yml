@@ -1,6 +1,9 @@
 name: Deploy to Pages
-# Manual, so that a merge does not change the live site by itself. Needs Pages → Source set to GitHub Actions.
-on: workflow_dispatch
+# Every push to main updates the live site, if the checks pass. Needs Settings → Pages → Source set to GitHub Actions, once.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
   pages: write
