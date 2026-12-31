@@ -170,7 +170,7 @@ function render() {
     computed.set(s.tab, key);
     painted.delete(s.tab);
   }
-  const look = s.tab === 'precision' ? `${s.bits}${s.map}` : `${key}${s.edgeView}`;
+  const look = s.tab === 'precision' ? `${s.bits}${s.map}${s.model}` : `${key}${s.edgeView}`;
   if (painted.get(s.tab) !== look) {
     v.paint(s);
     painted.set(s.tab, look);

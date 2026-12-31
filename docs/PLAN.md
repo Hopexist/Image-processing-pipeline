@@ -14,6 +14,7 @@ Show what a word length costs. The same three operations run in floating point a
 6. **Subtract before the FFT.** Nothing, 128 or the rounded mean, added back in fixed point after the inverse.
 7. **Block scaling with guard bits.** Each stage is kept exact, then shifted by the least that clips nothing.
 8. **Separate word lengths** for the data and for coefficients, twiddles and gains, with a map of which one sets the limit.
+9. **Predicted noise.** The textbook model beside every measured line on the Precision chart.
 
 ## Decisions
 
@@ -21,6 +22,7 @@ Show what a word length costs. The same three operations run in floating point a
 |---|---|
 | TypeScript engine, Python only as a reference | One engine serves the site, the measurements and the tests. The reference stays independent because it shares no code. |
 | Coefficients, twiddles and filter gains share one length, which follows the data by default | One control keeps the comparison readable. The second length is there when you want to know which one matters. |
+| The noise model stays the textbook one, and is not tuned to fit | Where it misses is the interesting part. It takes the shifts from the run, counts only roundings that lose something, and leaves the average out of the twiddle errors, because it only meets the twiddle 1. |
 | The map measures every second length | 100 pairs take a few seconds. All 361 would take four times as long and show the same line. |
 | Integers held in doubles | Exact below 2^53, and faster than BigInt. This is what limits words to 24 bits. |
 | Exact accumulator, one rounding | This is how DSP blocks work. The app shows the width the accumulator needs. |
@@ -47,12 +49,14 @@ Show what a word length costs. The same three operations run in floating point a
 - Twiddles can be shorter than the data. With 16-bit data and halving, 10-bit twiddles reach 50 dB on all five images, and 12 bits are within 1 dB of 24. With guard bits and the mean removed, the data is cleaner and asks for more: 12 to 16 bits for the same 1 dB.
 - A convolution needs coefficients about as long as its data. At equal lengths of 10 bits it loses 1.8 to 3.3 dB against 24-bit coefficients. 18-bit coefficients are worse than 16-bit ones on Camera and Coins with 24-bit data (107 against 120 dB on Camera): which length suits a Gaussian is luck.
 - Room for the filter, test chart, sharp low-pass at 0.12, 24 bits. Halving went from 46.3 to 92.6 dB, and guard bits with the mean removed from 46.3 to 125.3, because up to 920 values used to clip at any length. At 16 bits halving pays for the room: 46.1 became 44.5 dB.
+- Noise model against measurement, halving FFT. At 24 bits it promises 99.95 dB on all five images, and four of them measure 97.8 to 98.2. The reason is measured too: on Camera the imaginary part, which is thrown away, holds one fifth of the error power that the real part holds, and the model expects them to be equal (2.2 dB). The zone plate, which is symmetric, measures 100.0.
+- At 10 bits the model says 15.7 dB and Camera measures 22.8. There, 99% of the waves are smaller than one step, so rounding them to nothing loses less than the model's average error.
+- For convolution the model is within 0.1 dB at 24 bits on the three photographs and the zone plate, and 4.3 dB too harsh on the test chart. In between, it misses by up to 6.9 dB on Camera (at 21 bits), because a kernel has only a few distinct coefficients and their errors do not average out.
 
 ## Backlog
 
 Take these in order. Each needs a reference or closed-form check, and a line in Findings with measured numbers.
 
-4. **Predicted noise.** Overlay the textbook rounding-noise model on the Precision chart, and explain where the measurement leaves it.
 5. **Separable convolution.** Two 1-D passes with a rounded intermediate: multiplications saved, error added.
 6. **Cheaper gradient size.** |gx| + |gy| and alpha-max-beta-min beside the integer square root, judged by the edges they change.
 7. **Export for hardware.** Coefficients, twiddles and test vectors as a C header and as hex files, with a test that reads them back.

@@ -35,6 +35,8 @@ export interface State {
   chain: number;
   /** Which operation the map of word lengths shows. */
   map: 'conv' | 'fft';
+  /** Draw the predicted noise on the chart. */
+  model: number;
   /** Inspected pixel. */
   x: number;
   y: number;
@@ -48,7 +50,7 @@ export const DEFAULTS: State = {
   kernel: 'gauss', sigma: 1, custom: '0 -1 0 -1 5 -1 0 -1 0',
   gradient: 'sobel', smooth: 1.4, low: 3, high: 8, edgeView: 'edges',
   filter: 'low', shape: 'gauss', cutoff: 0.12, width: 0.08, scaling: 'half', centre: 'none',
-  chain: 0, map: 'conv', x: 75, y: 54, u: 140, v: 120,
+  chain: 0, map: 'conv', model: 0, x: 75, y: 54, u: 140, v: 120,
 };
 
 const CHOICES: { [K in keyof State]?: readonly State[K][] } = {
@@ -66,6 +68,7 @@ const CHOICES: { [K in keyof State]?: readonly State[K][] } = {
   centre: ['none', 'mid', 'mean'],
   chain: [0, 1],
   map: ['conv', 'fft'],
+  model: [0, 1],
 };
 
 const RANGES: { [K in keyof State]?: [min: number, max: number, whole?: boolean] } = {

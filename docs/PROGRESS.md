@@ -14,11 +14,13 @@ Run started 2026-12-31 00:50 UTC on `claude/optimistic-edison-wa20k2`. It stops 
 
 3. **Separate word lengths.** Coefficients, twiddles and gains can have their own length, and a 10 × 10 map in the Precision tool shows which word sets the limit. 36 mixed-length cases match Python bit for bit. With 16-bit data, 10-bit twiddles still reach 50 dB. The review found that overshooting filters clipped in every mode but one, before this run too; headroom now follows from the filter's worst case, and no number in `results/` moved.
 
-## Now: 4. Predicted noise
+4. **Predicted noise.** The textbook model can be drawn beside each line. It agrees within 5% with random errors simulated in NumPy (13 cases); that check caught a wrong coefficient step in my first version. At 24 bits it is about 2 dB too kind to the FFT, and at 10 bits about 7 dB too harsh. Both reasons are measured and explained in the app.
 
-Done means: the textbook rounding-noise model is a second, thinner line for every operation on the Precision chart, the text says where the measurement leaves it and why, and `results/` has both.
+## Now: 5. Separable convolution
 
-Check: the model against a closed form in Python, and against simulated uniform noise pushed through the same filter with NumPy.
+Done means: a kernel that is a column times a row can run as two 1-D passes with a rounded intermediate, in the engine, the Convolution tool, the results and the README, with the multiplications saved and the error added.
+
+Check: both passes match Python's exact integers bit for bit, and the float result matches SciPy's `convolve1d` twice.
 
 ## Next
 

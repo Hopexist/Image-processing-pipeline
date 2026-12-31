@@ -7,6 +7,7 @@ import { type FixedPlane, encodeKernel, fixedConvolve, fixedTransform, isqrt, pi
 import { testChart, zonePlate } from '../../src/engine/images.ts';
 import { FIXED_KERNELS, GRADIENTS, gaussian } from '../../src/engine/kernels.ts';
 import { compare } from '../../src/engine/metrics.ts';
+import { convolutionNoise, fourierNoise, gradientNoise } from '../../src/engine/noise.ts';
 import { runFourier } from '../../src/engine/pipeline.ts';
 import { type Border, type Plane, borderIndex, plane } from '../../src/engine/plane.ts';
 import { DEFAULTS, settings } from '../../src/state.ts';
@@ -238,5 +239,29 @@ describe('Fourier path', () => {
       const r = runFourier(flat, settings({ ...DEFAULTS, bits: 9, scaling, centre: 'mean' }));
       expect(r.fixed.data.every((v) => v === 77)).toBe(true);
     }
+  });
+});
+
+describe('noise model', () => {
+  const p = plane(ref.noise.w, ref.noise.h, Float64Array.from(ref.noise.data));
+
+  it.each(ref.noise.fourier)('agrees with simulated noise in the FFT: $bits-bit data, $coef-bit twiddles', (c) => {
+    const r = runFourier(p, settings({ ...DEFAULTS, bits: c.bits, coef: c.coef, cutoff: ref.noise.cutoff }));
+    expect(r.back.shifts.every((s) => s === 0)).toBe(true); // the simulation has no extra room
+    expect(fourierNoise({ ...r, forward: r.fixedSpectrum }, 'nearest') / c.mse).toBeCloseTo(1, 1);
+  });
+
+  it.each(ref.noise.conv)('agrees with simulated noise in a convolution: $kernel, $bits-bit data, $coef-bit coefficients', (c) => {
+    const fixed = fixedConvolve(pixels(p), c, c.bits, 'nearest', 'mirror', c.coef);
+    const got = convolutionNoise(p, c, fixed, 'nearest');
+    if (c.mse === 0) expect(got).toBe(0);
+    else expect(got / c.mse).toBeCloseTo(1, 1);
+  });
+
+  it('predicts the gradient on a ramp, where only the last roundings are left', () => {
+    const o = { gradient: 'sobel', sigma: 0, low: 3, high: 8, border: 'mirror' } as const;
+    const e = fixedEdges(p, o, 8, 'nearest');
+    // By hand: 11 bits hold a Sobel sum, so 8 bits leave a step of 8. Two roundings of 8²/12, averaged, and one of 8²/3.
+    expect(gradientNoise(p, o, e, 'nearest')).toBeCloseTo((64 / 12 + 64 / 3) / 64, 12);
   });
 });

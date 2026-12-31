@@ -92,6 +92,16 @@ test('the precision sweep finishes, and is kept when you come back', async ({ pa
   await expect(verdict(page)).toContainText('To match floating point', { timeout: 1000 });
 });
 
+test('the prediction can be drawn beside the measurement', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/#tab=precision');
+  await expect(verdict(page)).toContainText('To match floating point', { timeout: 60_000 });
+  await expect(page.locator('.plot path')).toHaveCount(5);
+  await page.getByRole('checkbox', { name: 'Show the predicted noise' }).check();
+  await expect(page.locator('.plot path')).toHaveCount(10);
+  await expect(page.locator('.scroll tbody')).toContainText('predicted');
+});
+
 test('the map says which word sets the limit, and a click on it sets both', async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto('/#tab=precision&map=fft&bits=20&coef=8');

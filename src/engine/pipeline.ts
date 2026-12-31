@@ -3,7 +3,8 @@ import { type EdgeOptions, fixedEdges, floatEdges } from './edges.ts';
 import { type FilterKind, type FilterShape, type Spectrum, fft2, ifft2, radialFilter } from './fft.ts';
 import { type FixedSpectrum, MAX_BITS, MIN_BITS, type Centre, type Rounding, type Scaling, addConstant, applyGain, centreValue, fixedConvolve, fixedTransform, isAdaptive, extraBits, pixels, pixelsToWords, spectrumScale, toReal, worstOutput } from './fixed.ts';
 import type { Kernel } from './kernels.ts';
-import { compare, compareEdges } from './metrics.ts';
+import { compare, compareEdges, toPsnr } from './metrics.ts';
+import { convolutionNoise, fourierNoise, gradientNoise } from './noise.ts';
 import { type Border, type Plane, plane, toBytes } from './plane.ts';
 
 export interface Settings {
@@ -71,7 +72,7 @@ function fixedFourier(input: Plane, { gain, worst }: Pick<ReturnType<typeof floa
   // The filter would have multiplied the constant by its gain at zero frequency, which is always 0 or 1.
   const centre = centreValue(input, s.centre);
   const out = centre * gain[0] === 0 ? back : addConstant(back, centre * gain[0], s.rounding, 8 + extraBits(worst.plain, 8));
-  return { fixedSpectrum, back, out, centre, fixed: real(out, spectrumScale(out)), saturated: out.saturated };
+  return { words, fixedSpectrum, back, out, centre, fixed: real(out, spectrumScale(out)), saturated: out.saturated };
 }
 
 export function runFourier(img: Plane, s: Settings) {
@@ -91,6 +92,8 @@ export interface SweepRow {
   /** Canny pixels that differ, out of those found by either path. */
   edgesDiffer: number;
   edgesTotal: number;
+  /** PSNR from the textbook noise model. Null for a stage fed by the convolution, which has errors the model does not follow. */
+  predicted: { conv: number; gradient: number | null; fftBlock: number | null; fftHalf: number | null; fftGuard: number | null };
 }
 
 /** PSNR of the filtered image against floating point, for any word length and scaling. */
@@ -112,20 +115,33 @@ export function sweeper(img: Plane, s: Settings): (bits: number) => SweepRow {
   const fourier = floatFourier(input, s);
   return (bits) => {
     const at = { ...s, bits };
-    const c = toReal(fixedConv(img, at).out);
+    const f = fixedConv(img, at);
+    const c = toReal(f.out);
     const given = s.chain ? toBytes(c) : img;
     const e = fixedEdges(given, o, bits, s.rounding, s.coefBits ?? bits);
     const { both, onlyFloat, onlyFixed } = compareEdges(edges.verdict, e.verdict);
-    const fft = (scaling: Scaling) => compare(fourier.float, fixedFourier(given, fourier, { ...at, scaling }).fixed).psnr;
+    const fft = (scaling: Scaling) => {
+      const r = fixedFourier(given, fourier, { ...at, scaling });
+      const model = s.chain ? null : toPsnr(fourierNoise({ ...fourier, ...r, forward: r.fixedSpectrum }, s.rounding));
+      return { measured: compare(fourier.float, r.fixed).psnr, model };
+    };
+    const [half, block, guard] = [fft('half'), fft('block'), fft('guard')];
     return {
       bits,
       conv: compare(conv, c).psnr,
       gradient: compare(edges.mag, e.mag).psnr,
-      fftBlock: fft('block'),
-      fftHalf: fft('half'),
-      fftGuard: fft('guard'),
+      fftBlock: block.measured,
+      fftHalf: half.measured,
+      fftGuard: guard.measured,
       edgesDiffer: onlyFloat + onlyFixed,
       edgesTotal: both + onlyFloat + onlyFixed,
+      predicted: {
+        conv: toPsnr(convolutionNoise(img, s.kernel, f, s.rounding)),
+        gradient: s.chain ? null : toPsnr(gradientNoise(img, o, e, s.rounding)),
+        fftBlock: block.model,
+        fftHalf: half.model,
+        fftGuard: guard.model,
+      },
     };
   };
 }

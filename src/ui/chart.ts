@@ -28,6 +28,8 @@ export class SweepChart {
   private body = h('tbody');
   private rows: SweepRow[] = [];
   private bits = MIN_BITS;
+  private model = false;
+  private thin = h('li', { hidden: true }, svg('svg', { viewBox: '0 0 26 8', 'aria-hidden': 'true' }, svg('line', { class: 'line model', x1: 1, x2: 25, y1: 4, y2: 4 })), 'Thin line: predicted');
   /** One unit is one CSS pixel, so text keeps its size on a phone. */
   private w = 800;
   private target: number;
@@ -52,8 +54,13 @@ export class SweepChart {
     this.el = h('div', { class: 'sweep' },
       h('p', { class: 'axis-title' }, 'PSNR against floating point, in dB. Higher is closer.'),
       plot,
-      h('ul', { class: 'legend' }, ...SERIES.map((s) => h('li', {}, svg('svg', { viewBox: '0 0 26 8', 'aria-hidden': 'true' }, svg('line', { class: `line ${s.cls}`, x1: 1, x2: 25, y1: 4, y2: 4 })), s.name))));
+      h('ul', { class: 'legend' }, ...SERIES.map((s) => h('li', {}, svg('svg', { viewBox: '0 0 26 8', 'aria-hidden': 'true' }, svg('line', { class: `line ${s.cls}`, x1: 1, x2: 25, y1: 4, y2: 4 })), s.name)), this.thin));
     this.table = scroller('Results by word length', h('table', {}, h('thead', {}, h('tr', {}, ...['Bits', ...SERIES.map((s) => s.name), 'Edge pixels that differ'].map((t) => h('th', { scope: 'col' }, t)))), this.body));
+  }
+
+  private predicted(row: SweepRow, key: SeriesKey, unit = '') {
+    const v = row.predicted[key];
+    return v === null ? null : h('small', {}, `predicted ${fmt(v)}${unit}`);
   }
 
   private x(bits: number) {
@@ -68,7 +75,7 @@ export class SweepChart {
     const x = this.x(row.bits);
     this.hover.setAttribute('x1', String(x));
     this.hover.setAttribute('x2', String(x));
-    this.tip.replaceChildren(h('strong', {}, `${row.bits} bits`), ...SERIES.map((s) => h('span', {}, h('i', { class: s.cls }), s.name, h('b', {}, db(row[s.key])))));
+    this.tip.replaceChildren(h('strong', {}, `${row.bits} bits`), ...SERIES.map((s) => h('span', {}, h('i', { class: s.cls }), s.name, h('b', {}, db(row[s.key])), this.model && this.predicted(row, s.key, ' dB'))));
     // Beside the line where it fits, and never past the edge of a narrow chart.
     const room = this.tip.offsetWidth;
     const left = x + 12 + room <= this.w ? x + 12 : x - 12 - room;
@@ -83,6 +90,8 @@ export class SweepChart {
     const now = this.x(this.bits);
     const every = w < 500 ? 3 : 2;
     const ticks = Array.from({ length: (MAX_BITS - MIN_BITS) / every + 1 }, (_, i) => MIN_BITS + i * every);
+    const path = (cls: string, points: [number, number][]) => svg('path', { class: `line ${cls}`, d: points.map(([b, v], i) => `${i ? 'L' : 'M'}${this.x(b).toFixed(1)} ${Y(v).toFixed(1)}`).join('') });
+    const predictions = !this.model ? [] : SERIES.map((s) => path(`${s.cls} model`, this.rows.flatMap((r) => (r.predicted[s.key] === null ? [] : [[r.bits, r.predicted[s.key]!]]))));
     this.root.replaceChildren(
       ...[0, 50, 100, 150].flatMap((v) => [line('grid', L, Y(v), w - R, Y(v)), text(L - 7, Y(v) + 4, 'end', String(v))]),
       ...ticks.map((b) => text(this.x(b), H - B + 18, 'middle', String(b))),
@@ -90,14 +99,16 @@ export class SweepChart {
       line('target', L, Y(this.target), w - R, Y(this.target)),
       ...(w < 500 ? [] : [text(w - R, Y(this.target) + 16, 'end', `Above ${this.target} dB the difference is hard to see`)]),
       line('cursor', now, T, now, H - B), this.hover,
-      ...SERIES.map((s) => svg('path', { class: `line ${s.cls}`, d: this.rows.map((r, i) => `${i ? 'L' : 'M'}${this.x(r.bits).toFixed(1)} ${Y(r[s.key]).toFixed(1)}`).join('') })));
+      ...predictions, ...SERIES.map((s) => path(s.cls, this.rows.map((r) => [r.bits, r[s.key]]))));
   }
 
-  update(rows: SweepRow[], bits: number) {
+  update(rows: SweepRow[], bits: number, model: boolean) {
     this.rows = rows;
+    this.model = model;
+    this.thin.hidden = !model;
     this.bits = bits;
     this.draw();
     this.body.replaceChildren(...rows.map((r) => h('tr', { class: r.bits === bits ? 'now' : undefined }, h('th', { scope: 'row' }, String(r.bits)),
-      ...SERIES.map((s) => h('td', {}, db(r[s.key]))), h('td', {}, r.edgesTotal ? `${r.edgesDiffer} of ${r.edgesTotal}` : 'no edges'))));
+      ...SERIES.map((s) => h('td', {}, db(r[s.key]), model && this.predicted(r, s.key))), h('td', {}, r.edgesTotal ? `${r.edgesDiffer} of ${r.edgesTotal}` : 'no edges'))));
   }
 }

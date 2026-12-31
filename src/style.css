@@ -187,12 +187,18 @@ path.ar-fixed { fill: var(--fixed); }
 .line.s-half { stroke: var(--s-fft); }
 .line.s-block { stroke: var(--s-fft); stroke-dasharray: 9 6; }
 .line.s-guard { stroke: var(--s-fft); stroke-dasharray: 1 5; stroke-width: 3; }
+.line.model { stroke-width: 1; opacity: 0.85; }
+.legend .line.model { stroke: var(--ink); }
 .legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 22px; }
 .legend li { display: flex; align-items: center; gap: 8px; }
 .legend svg { width: 26px; height: 8px; }
 .tip { position: absolute; top: 6px; display: grid; gap: 3px; padding: 9px 12px; background: var(--field); border: 1px solid var(--line); font-size: 0.85rem; pointer-events: none; white-space: nowrap; }
 .tip span { display: flex; align-items: center; gap: 8px; }
 .tip b { margin-left: auto; padding-left: 14px; }
+.tip small, .scroll td small { color: var(--muted); font-size: 0.8rem; }
+.scroll td small { display: block; }
+.scroll td:has(small) { padding-left: 4px; }
+.scroll .now small { color: inherit; }
 .tip i { width: 14px; border-top: 3px solid; }
 .tip .s-conv { color: var(--s-conv); }
 .tip .s-grad { color: var(--s-grad); }

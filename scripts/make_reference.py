@@ -222,6 +222,75 @@ for bits, coef_bits in ((6, 24), (8, 12), (12, 6), (16, 9), (24, 7), (24, 23)):
         got = fixed_fourier(bright, bits, scaling, "nearest", "mean", gauss_gain(16, 8, 0.1, False), coef_bits)
         ref["mixedFourier"].append({"bits": bits, "coef": coef_bits, "mode": "nearest", "scaling": scaling, "centre": "mean", "kind": "low", **got})
 
+# The noise model, checked by simulation: exact arithmetic, plus a fresh random error wherever hardware would round
+# or a constant is inexact. No formula for the size of the noise appears here.
+rng = np.random.default_rng(2028)
+
+
+def simulate_fourier(field, bits, coef_bits, gain, trials):
+    """Halving at every forward stage, with a filter that needs no extra room. Returns the mean square error of the real part."""
+    h, w = field.shape
+    step = 2.0 ** (8 - (bits - 1))
+    delta = 2.0 ** -(coef_bits - 2)
+    jitter = lambda size, shape: size * (rng.random(shape) - 0.5)  # noqa: E731
+    noise = lambda size, shape: jitter(size, shape) + 1j * jitter(size, shape)  # noqa: E731
+
+    def lines(x, step, inverse):
+        n = x.shape[-1]
+        x = x[..., [reverse_bits(i, n.bit_length() - 1) for i in range(n)]]
+        size = 2
+        while size <= n:
+            half = size // 2
+            k = np.arange(half)
+            turn = np.exp((2j if inverse else -2j) * np.pi * k / size)
+            exact = (k == 0) | (4 * k == size)
+            blocks = x.reshape(*x.shape[:-1], n // size, size)
+            a, b = blocks[..., :half], blocks[..., half:]
+            b = b * (turn + np.where(exact, 0, noise(delta, b.shape)))
+            step *= 1 if inverse else 2
+            rounded = ~exact | (not inverse)
+            x = np.concatenate([a + b + rounded * noise(step, a.shape), a - b + rounded * noise(step, a.shape)], axis=-1).reshape(x.shape)
+            size *= 2
+        return x, step
+
+    x = np.broadcast_to(field.astype(complex), (trials, h, w))
+    for _ in range(2):  # rows, then columns
+        x, step = lines(x, step, False)
+        x = x.swapaxes(1, 2)
+    inexact = (gain != 0) & (gain != 1)
+    x = x * (gain + inexact * jitter(delta, x.shape)) + inexact * noise(step, x.shape)
+    for _ in range(2):
+        x, step = lines(x, step, True)
+        x = x.swapaxes(1, 2)
+    exact = np.fft.ifft2(np.fft.fft2(field) * gain).real
+    return float(np.mean((x.real / (w * h) - exact) ** 2))
+
+
+def simulate_conv(field, kernel, coef_step, out_step, trials):
+    # Convolution is linear in the kernel, so one plane per coefficient is enough for any number of trials.
+    units = np.eye(kernel.size).reshape(kernel.size, *kernel.shape)
+    planes = np.array([ndimage.convolve(field, u, mode="mirror").ravel() for u in units])
+    wrong = coef_step * (rng.random((trials, kernel.size)) - 0.5) @ planes
+    wrong += out_step * (rng.random(wrong.shape) - 0.5)
+    return float(np.mean(wrong**2))
+
+
+tall = np.clip(rng.normal(120, 60, (32, 16)).round(), 0, 255)
+ref["noise"] = {"w": 16, "h": 32, "data": flat(tall), "cutoff": 0.1, "fourier": [], "conv": []}
+for bits, coef_bits in ((16, 16), (16, 8), (12, 20), (20, 10)):
+    got = simulate_fourier(tall, bits, coef_bits, gauss_gain(16, 32, 0.1, False), 1000)
+    ref["noise"]["fourier"].append({"bits": bits, "coef": coef_bits, "mse": got})
+for name, k in kernels.items():
+    for bits, coef_bits in ((12, 24), (20, 8), (14, 12)):
+        # Same formats as the fixed-point version above. Coefficients that are exact get no error.
+        limit, frac = 2 ** (coef_bits - 1), 26
+        while any(not -limit <= encode(float(v), frac) < limit for v in k.ravel()):
+            frac -= 1
+        exact = all(float(v).is_integer() for v in k.ravel())
+        _, out_frac = fixed_conv(tall.astype(int), k, bits, "nearest", "mirror", coef_bits)
+        got = simulate_conv(tall, k, 0.0 if exact else 2.0**-frac, 2.0**-out_frac if frac > out_frac and not exact else 0.0, 20000)
+        ref["noise"]["conv"].append({"kernel": name, "size": k.shape[0], "c": flat(k), "bits": bits, "coef": coef_bits, "mse": got})
+
 path = ROOT / "tests/unit/reference.json"
 path.write_text(json.dumps(ref, separators=(",", ":")))
 print(path, path.stat().st_size)

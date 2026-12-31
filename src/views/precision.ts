@@ -4,7 +4,7 @@ import type { Store } from '../state.ts';
 import { SERIES, SweepChart } from '../ui/chart.ts';
 import type { SweepMessage, SweepRequest } from '../sweep.worker.ts';
 import { h } from '../ui/dom.ts';
-import { coefField, segmented } from '../ui/fields.ts';
+import { coefField, segmented, toggle } from '../ui/fields.ts';
 import { LimitMap } from '../ui/limits.ts';
 import type { View } from './view.ts';
 
@@ -65,12 +65,14 @@ export function precisionView(store: Store, changed: () => void): View {
       { el: h('div', { hidden: true }), sync: which.sync }, // drawn beside its map
       coefField(store, 'Word length of coefficients and twiddles'),
       segmented(store, 'rounding', 'Rounding', [['nearest', 'Nearest'], ['even', 'Half to even'], ['truncate', 'Truncate']]),
+      toggle(store, 'model', 'Show the predicted noise'),
       { el: h('p', { class: 'note' }, 'The chart measures the kernel, edge and filter settings you chose in the other tools, on this image.'), sync: () => {} },
     ],
     about: [
       'PSNR compares the error with the full range of 255 grey levels. At 50 dB the typical error is 0.8 grey levels, less than one step of an 8-bit display.',
       'Each extra bit halves the rounding error, which is worth about 6 dB. That gives the lines their common slope. What differs is where they start.',
       'Bumps in the convolution line are real. The coefficients also round to the word length, and some lengths happen to suit a kernel better than others.',
+      'The prediction is the textbook one: every rounding adds an independent error, spread evenly over one step. It is best for long words. Short words do better in the FFT than predicted, because most waves are then smaller than one step. They are rounded to nothing, and cost only their own small size. Long words do about 2 dB worse on all but the zone plate, because the errors are not independent. The spectrum of an image is mirrored, so its errors are mirrored too, and more of them end up in the picture. Edges and the FFT have no prediction while they work on the convolved image.',
       'Coefficients and data need not have the same length. A convolution wants its coefficients about as long as its data. The twiddles of an FFT can be shorter: with 16-bit data that halves at every stage, 10-bit twiddles still reach 50 dB on all five images.',
     ],
     compute(img, settings, state) {
@@ -80,9 +82,9 @@ export function precisionView(store: Store, changed: () => void): View {
       mapped = key;
       start(150);
     },
-    paint({ bits, coef, map: shown }) {
+    paint({ bits, coef, map: shown, model }) {
       conv = runConvolution(input.img, { ...input.settings, bits });
-      chart.update(rows, bits);
+      chart.update(rows, bits, model === 1);
       map.update(cells, shown, bits, coef);
       if (failed) main.append(retry);
       else retry.remove();

@@ -68,6 +68,8 @@ export const integerBits = (v: number) => (v <= 0 ? 0 : Math.max(0, Math.ceil(Ma
 export interface CoefficientCode {
   c: number[];
   frac: number;
+  /** Fraction bits at the time of rounding, before zeros shared by all codes were dropped. */
+  rounded: number;
 }
 
 /** Most fraction bits that still let every coefficient fit a signed word of `bits`. */
@@ -76,13 +78,14 @@ export function encodeKernel(kernel: Kernel, bits: number): CoefficientCode {
   for (let frac = 26; ; frac--) {
     const c = kernel.c.map((v) => encode(v, frac));
     if (!c.every((v) => v >= -top && v < top)) continue;
+    const rounded = frac;
     // Drop trailing zeros shared by all codes: integer kernels need no fraction bits.
     while (frac > 0 && c.every((v) => v % 2 === 0)) {
-      if (c.every((v) => v === 0)) return { c, frac: 0 };
+      if (c.every((v) => v === 0)) return { c, frac: 0, rounded };
       for (let i = 0; i < c.length; i++) c[i] /= 2;
       frac--;
     }
-    return { c, frac };
+    return { c, frac, rounded };
   }
 }
 

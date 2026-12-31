@@ -25,6 +25,7 @@ Settings: Gaussian blur with σ = 1, Sobel after a σ = 1.4 blur, and a forward 
 - **Taking the average out first fixes that.** With the mean subtracted before the FFT and added back after it, block scaling reaches 50 dB with 11 to 14 bits instead of 16 or 17. Halving does not gain from it, because it shifts by the same amount whatever the numbers are.
 - **Guard bits are worth another bit or two.** Block scaling picks its shift before a stage runs. Keeping the whole stage at twice the word length and shifting afterwards saves one or two bits on every image, for a memory twice as wide or twice the time.
 - **Twiddles can be shorter than the data.** With 16-bit data that halves at every stage, 10-bit twiddles still reach 50 dB on every image, and 12 bits are as good as 24. A convolution is different: with short coefficients, longer data gains nothing.
+- **The textbook noise model is close for long words.** At 24 bits it is within 0.1 dB for convolution on every image but the test chart. For the FFT it is about 2 dB too kind on every image but the zone plate, because the errors in a mirrored spectrum are not independent. For short words it is far too harsh, by 7 dB at 10 bits on Camera: most waves are then smaller than one step, and rounding them away costs little.
 - **Edges move before the gradient looks wrong.** Canny makes yes-or-no decisions. On the camera image at 10 bits the gradient is at 66 dB, yet 202 of 3318 edge pixels differ.
 
 ![The Precision tool: PSNR against word length for every measurement](docs/images/precision.png)
@@ -61,6 +62,7 @@ The reference values come from code that shares nothing with the engine:
 |---|---|---|
 | Convolution, 4 border modes | SciPy | within 1e-10 |
 | 2-D FFT | NumPy | within 1e-9 |
+| Rounding-noise model | simulated random errors in NumPy | within 5% |
 | Canny on three photographs | OpenCV | every pixel |
 | Fixed-point convolution, FFT and the whole Fourier path, 3 rounding modes | a second version on Python's exact integers | every bit |
 

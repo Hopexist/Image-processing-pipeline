@@ -68,6 +68,9 @@ if (!isMainThread) {
     ...IMAGES.flatMap((image, i) => sweeps[i].map((r) => [image, r.bits, f(r.conv), f(r.gradient), r.edgesDiffer, r.edgesTotal].join(',')))]);
   IMAGES.forEach((image, i) => console.log(image.padEnd(7), 'bits for 50 dB: convolution', bitsFor(sweeps[i], 'conv', 50), '| gradient', bitsFor(sweeps[i], 'gradient', 50)));
 
+  const ops = ['conv', 'gradient', 'fftHalf', 'fftBlock', 'fftGuard'] as const;
+  write('predicted-noise.csv', ['image,bits,' + ['conv', 'gradient', 'fft_half', 'fft_block', 'fft_guard'].map((o) => `${o}_measured_db,${o}_model_db`).join(','),
+    ...IMAGES.flatMap((image, i) => sweeps[i].map((r) => [image, r.bits, ...ops.flatMap((o) => [f(r[o]), f(r.predicted[o]!)])].join(',')))]);
   write('fft-scaling.csv', ['image,filter,subtract,bits,fft_half_psnr_db,fft_block_psnr_db,fft_guard_psnr_db',
     ...fouriers.flatMap(({ image, filter, centre, psnr }) => SWEEP_BITS.map((bits, b) => [image, filter, centre, bits, ...psnr.map((p) => f(p[b]))].join(',')))]);
   write('coefficient-length.csv', ['image,data_bits,coef_bits,conv_psnr_db,fft_half_psnr_db,fft_guard_mean_psnr_db',

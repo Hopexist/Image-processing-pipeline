@@ -9,6 +9,9 @@ export interface ErrorStats {
   psnr: number;
 }
 
+/** dB against a peak of 255, from a mean square error. An error below 1e-10 is the float reference's own rounding, not the fixed-point word. */
+export const toPsnr = (meanSquare: number) => (meanSquare < 1e-20 ? Infinity : 10 * Math.log10(255 ** 2 / meanSquare));
+
 export function compare(reference: Plane, test: Plane): ErrorStats {
   let sq = 0;
   let max = 0;
@@ -21,8 +24,7 @@ export function compare(reference: Plane, test: Plane): ErrorStats {
     max = Math.max(max, Math.abs(e));
   }
   const rms = Math.sqrt(sq / n);
-  // Below this the difference is the float reference's own rounding, not the fixed-point word.
-  return { rms, max, mean: sum / n, psnr: rms < 1e-10 ? Infinity : 20 * Math.log10(255 / rms) };
+  return { rms, max, mean: sum / n, psnr: toPsnr(rms * rms) };
 }
 
 export interface EdgeAgreement {

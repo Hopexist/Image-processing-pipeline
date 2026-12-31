@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
-const screens = ['', '#kernel=sobelx&bits=6', '#tab=edges', '#tab=edges&edgeView=gradient', '#tab=fourier&filter=band', '#tab=fourier&scaling=block', '#tab=fourier&scaling=guard&centre=mean', '#tab=precision', '#tab=precision&map=fft&coef=12'];
+const screens = ['', '#kernel=sobelx&bits=6', '#tab=edges', '#tab=edges&edgeView=gradient', '#tab=fourier&filter=band', '#tab=fourier&scaling=block', '#tab=fourier&scaling=guard&centre=mean', '#tab=precision', '#tab=precision&map=fft&coef=12&model=1'];
 
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`no accessibility problems, ${colorScheme}`, async ({ browser }, info) => {
